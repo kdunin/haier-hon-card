@@ -181,7 +181,14 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
     }
     const min = Number(zoneState.attributes.min_temp ?? -Infinity);
     const max = Number(zoneState.attributes.max_temp ?? Infinity);
-    const next = Math.min(max, Math.max(min, current + delta));
+    const entityStep = Number(zoneState.attributes.target_temp_step);
+    const step = Number.isFinite(entityStep) && entityStep > 0 ? entityStep : Math.abs(delta);
+    // Snap to the entity's step grid (anchored at min_temp) so values like 179 become valid.
+    const origin = Number.isFinite(min) ? min : 0;
+    const direction = delta < 0 ? -1 : 1;
+    const steps = (current - origin) / step;
+    const snapped = direction > 0 ? Math.floor(steps + 1e-9) + 1 : Math.ceil(steps - 1e-9) - 1;
+    const next = Math.min(max, Math.max(min, Number((origin + snapped * step).toFixed(4))));
     void this.hass.callService("climate", "set_temperature", {
       entity_id: zone.climate_entity,
       temperature: next,
