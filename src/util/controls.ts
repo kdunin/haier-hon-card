@@ -29,6 +29,20 @@ export function fireMoreInfo(node: HTMLElement, entityId: string | undefined): v
   );
 }
 
+/** Steps a `number.*` entity one `step` up or down, clamped to its min/max, via `number.set_value`. */
+export function stepNumber(hass: HomeAssistant, entityId: string, direction: 1 | -1): void {
+  const state = hass.states[entityId];
+  const current = Number(state?.state);
+  if (!state || !Number.isFinite(current)) {
+    return;
+  }
+  const step = Number(state.attributes.step ?? 1);
+  const min = Number(state.attributes.min ?? -Infinity);
+  const max = Number(state.attributes.max ?? Infinity);
+  const next = Math.min(max, Math.max(min, current + direction * step));
+  void hass.callService("number", "set_value", { entity_id: entityId, value: next });
+}
+
 /** Calls `select.select_option`. */
 export function selectOption(hass: HomeAssistant, entityId: string, option: string): void {
   void hass.callService("select", "select_option", { entity_id: entityId, option });

@@ -4,6 +4,7 @@ import { customElement } from "lit/decorators.js";
 
 import { HonSensorCardBase, sensorCardStyles } from "../base/sensor-card-base";
 import type { HonHobCardConfig, HonHobZoneConfig } from "../types";
+import { stepNumber } from "../util/controls";
 import { renderStepper } from "../util/dialog";
 import { formatMinutes, isNoProgram } from "../util/format";
 
@@ -179,19 +180,6 @@ export class HonHobCard extends HonSensorCardBase<HonHobCardConfig> {
     return Boolean(this._config.start_entity || this._config.numbers?.length);
   }
 
-  private _stepNumber(entityId: string, direction: 1 | -1): void {
-    const numberState = this._entityState(entityId);
-    const current = Number(numberState?.state);
-    if (!numberState || !Number.isFinite(current)) {
-      return;
-    }
-    const step = Number(numberState.attributes.step ?? 1);
-    const min = Number(numberState.attributes.min ?? -Infinity);
-    const max = Number(numberState.attributes.max ?? Infinity);
-    const next = Math.min(max, Math.max(min, current + direction * step));
-    void this.hass.callService("number", "set_value", { entity_id: entityId, value: next });
-  }
-
   /** Temperature / power-management steppers and the Start Program button. */
   protected _renderDialogExtras(): TemplateResult | typeof nothing {
     const startEntity = this._config.start_entity;
@@ -205,8 +193,8 @@ export class HonHobCard extends HonSensorCardBase<HonHobCardConfig> {
         return renderStepper({
           label: n.name || numberState.attributes.friendly_name || n.entity,
           value: `${numberState.state}${unit ? ` ${unit}` : ""}`,
-          onLower: () => this._stepNumber(n.entity, -1),
-          onRaise: () => this._stepNumber(n.entity, 1),
+          onLower: () => stepNumber(this.hass, n.entity, -1),
+          onRaise: () => stepNumber(this.hass, n.entity, 1),
         });
       })}
       ${startEntity && this._entityState(startEntity)

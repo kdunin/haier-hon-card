@@ -97,6 +97,15 @@ toggles:
     name: Good night
 ```
 
+`numbers` takes `number.*` entities (a tumble dryer's temperature, for example) and
+shows them as +/- steppers in the same dialog, honouring each entity's `min`, `max` and `step`:
+
+```yaml
+numbers:
+  - entity: number.tumble_dryer_temperature
+    name: Temperature
+```
+
 ### `hon-dishwasher-card`
 
 Same fields as the washing-machine card (including `selects`/`toggles` above),
