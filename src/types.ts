@@ -33,6 +33,8 @@ export interface HonCycleCardConfig extends LovelaceCardConfig {
   selects?: HonSelectConfig[];
   /** Pre-start config switches (half load, extra dry, prewash, ...). Rendered as chips, always visible. */
   toggles?: HonToggleConfig[];
+  /** number.* settings (e.g. a tumble dryer's temperature) shown as steppers in the settings dialog. */
+  numbers?: HonNumberConfig[];
 }
 
 export type HonWashingMachineCardConfig = HonCycleCardConfig;

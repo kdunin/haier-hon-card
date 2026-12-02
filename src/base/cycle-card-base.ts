@@ -11,9 +11,10 @@ import {
   renderSelectRow,
   renderToggleChips,
   selectOption,
+  stepNumber,
   toggleEntity,
 } from "../util/controls";
-import { dialogStyles, renderDialog, renderProgressBar } from "../util/dialog";
+import { dialogStyles, renderDialog, renderProgressBar, renderStepper } from "../util/dialog";
 import { formatMinutes, isNoProgram } from "../util/format";
 
 const BASE_TRACKED_KEYS: (keyof HonCycleCardConfig)[] = [
@@ -164,6 +165,9 @@ export abstract class HonCycleCardBase<TConfig extends HonCycleCardConfig = HonC
     for (const toggle of this._config.toggles ?? []) {
       ids.push(toggle.entity);
     }
+    for (const number of this._config.numbers ?? []) {
+      ids.push(number.entity);
+    }
     return ids;
   }
 
@@ -207,7 +211,7 @@ export abstract class HonCycleCardBase<TConfig extends HonCycleCardConfig = HonC
 
   private _hasControls(): boolean {
     const c = this._config;
-    return Boolean(c.power_entity || c.pause_entity || c.selects?.length || c.toggles?.length);
+    return Boolean(c.power_entity || c.pause_entity || c.selects?.length || c.toggles?.length || c.numbers?.length);
   }
 
   private _onCardTap(): void {
@@ -234,6 +238,19 @@ export abstract class HonCycleCardBase<TConfig extends HonCycleCardConfig = HonC
       },
       content: html`
         ${selects.map((select) => renderSelectRow(this.hass, select, onSelect))}
+        ${(this._config.numbers ?? []).map((n) => {
+          const numberState = this._entityState(n.entity);
+          if (!numberState) {
+            return nothing;
+          }
+          const unit = numberState.attributes.unit_of_measurement ?? "";
+          return renderStepper({
+            label: n.name || numberState.attributes.friendly_name || n.entity,
+            value: `${numberState.state}${unit ? ` ${unit}` : ""}`,
+            onLower: () => stepNumber(this.hass, n.entity, -1),
+            onRaise: () => stepNumber(this.hass, n.entity, 1),
+          });
+        })}
         ${renderToggleChips(this.hass, this._config.toggles, (id) => toggleEntity(this.hass, id))}
         ${powerEntity || pauseEntity
           ? html`
