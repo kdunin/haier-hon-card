@@ -49,3 +49,47 @@ export function formatBinaryState(state: string, deviceClass?: string): string {
       return on ? "On" : "Off";
   }
 }
+
+/**
+ * Readable label for a select option. Values that already look written for people
+ * ("Air Fry", "Convection + Fan") are kept; raw keys (`bottom_heating_fan`,
+ * `iot_precitaste_apple_pie`) lose the underscores and `iot_` prefix and get a capital.
+ */
+export function formatOptionLabel(option: string): string {
+  if (/[A-Z\s]/.test(option)) {
+    return option;
+  }
+  const words = option.replace(/^iot_/, "").replace(/_+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+export interface SelectChoice {
+  /** The exact option value to send to Home Assistant. */
+  value: string;
+  label: string;
+}
+
+/**
+ * Turns a select's raw option list into sorted, de-duplicated choices. The hOn integration
+ * often lists the same program twice ("Air Fry" and `air_fry`); only one is kept, preferring
+ * the currently selected value, then the one already written for people.
+ */
+export function buildSelectChoices(options: string[], current?: string): SelectChoice[] {
+  const key = (option: string) => option.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const picked = new Map<string, string>();
+  for (const option of options) {
+    const k = key(option);
+    const existing = picked.get(k);
+    if (existing === undefined) {
+      picked.set(k, option);
+    } else if (existing !== current && (option === current || formatOptionLabel(existing) !== existing)) {
+      // Prefer the current value; otherwise prefer an option that is already human-readable.
+      if (option === current || formatOptionLabel(option) === option) {
+        picked.set(k, option);
+      }
+    }
+  }
+  return [...picked.values()]
+    .map((value) => ({ value, label: formatOptionLabel(value) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
