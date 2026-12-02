@@ -3,6 +3,7 @@ import type { CSSResultGroup, TemplateResult } from "lit";
 import type { HomeAssistant } from "custom-card-helpers";
 
 import type { HonSelectConfig, HonToggleConfig } from "../types";
+import { buildSelectChoices } from "./format";
 
 /** Calls `<domain>.toggle` for any HA entity (switch, fan, lock, ...). */
 export function toggleEntity(hass: HomeAssistant, entityId: string): void {
@@ -46,13 +47,14 @@ export function renderProgramSelect(
   if (!entityId || !entityState) {
     return nothing;
   }
-  const options: string[] = entityState.attributes.options ?? [];
+  const choices = buildSelectChoices(entityState.attributes.options ?? [], entityState.state);
   return html`
     <div class="row program">
       <ha-icon icon="mdi:tune"></ha-icon>
       <select @change=${(e: Event) => onSelect(entityId, (e.target as HTMLSelectElement).value)}>
-        ${options.map(
-          (option) => html`<option value=${option} ?selected=${option === entityState.state}>${option}</option>`,
+        ${choices.map(
+          (choice) =>
+            html`<option value=${choice.value} ?selected=${choice.value === entityState.state}>${choice.label}</option>`,
         )}
       </select>
     </div>
@@ -73,15 +75,16 @@ export function renderSelectRow(
   if (!entityState) {
     return nothing;
   }
-  const options: string[] = entityState.attributes.options ?? [];
+  const choices = buildSelectChoices(entityState.attributes.options ?? [], entityState.state);
   const label = select.name || entityState.attributes.friendly_name || select.entity;
   return html`
     <div class="row program">
       <ha-icon icon=${select.icon || "mdi:tune"}></ha-icon>
       <span class="select-label">${label}</span>
       <select @change=${(e: Event) => onSelect(select.entity, (e.target as HTMLSelectElement).value)}>
-        ${options.map(
-          (option) => html`<option value=${option} ?selected=${option === entityState.state}>${option}</option>`,
+        ${choices.map(
+          (choice) =>
+            html`<option value=${choice.value} ?selected=${choice.value === entityState.state}>${choice.label}</option>`,
         )}
       </select>
     </div>
@@ -134,10 +137,27 @@ export const controlStyles: CSSResultGroup = css`
   }
   .row.program select {
     flex: 1;
-    padding: 6px 8px;
-    border-radius: 8px;
-    border: 1px solid var(--divider-color);
-    background: var(--card-background-color);
+    min-width: 0;
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: 0 36px 0 14px;
+    border-radius: 12px;
+    border: none;
+    appearance: none;
+    -webkit-appearance: none;
+    background-color: var(--secondary-background-color);
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24'><path fill='%23999' d='M7 10l5 5 5-5z'/></svg>");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    color: var(--primary-text-color);
+    font: inherit;
+    cursor: pointer;
+  }
+  .row.program select:focus-visible {
+    outline: 2px solid var(--primary-color, #03a9f4);
+  }
+  .row.program select option {
+    background: var(--card-background-color, #1c1c1c);
     color: var(--primary-text-color);
   }
   .select-label {

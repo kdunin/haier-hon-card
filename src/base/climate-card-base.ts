@@ -246,7 +246,11 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
           if (!zoneState || target == null) {
             return nothing;
           }
-          const label = zone.name || zoneState.attributes.friendly_name || "Target";
+          const label =
+            zone.name ||
+            (this._config.zones.length === 1 ? this._config.name : undefined) ||
+            zoneState.attributes.friendly_name ||
+            "Target";
           return renderStepper({
             label: `${label} target`,
             value: `${target}${unit}`,
