@@ -15,6 +15,9 @@ import {
 
 const TEMP_STEP = 0.5;
 
+/** Sentinel the hOn integration's climate entities report when the zone has no reading. */
+const NO_READING = -38;
+
 export const climateCardStyles: CSSResultGroup = [
   controlStyles,
   dialogStyles,
@@ -140,7 +143,7 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
   }
 
   private _trackedEntityIds(): string[] {
-    const ids = this._config.zones.map((zone) => zone.climate_entity);
+    const ids = this._config.zones.flatMap((zone) => [zone.climate_entity, zone.temperature_entity ?? ""]).filter(Boolean);
     if (this._config.program_entity) {
       ids.push(this._config.program_entity);
     }
@@ -185,6 +188,11 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
     });
   }
 
+  /** Extension point: lets a card hide its zone readings (e.g. an idle oven). */
+  protected _hideZones(): boolean {
+    return false;
+  }
+
   /** Extension point: compact status shown in the header (e.g. the oven's preheat progress). */
   protected _renderHeaderExtra(): TemplateResult | typeof nothing {
     return nothing;
@@ -204,7 +212,11 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
     if (!zoneState) {
       return html`<div class="not-found">Entity not found: ${zone.climate_entity}</div>`;
     }
-    const current = zoneState.attributes.current_temperature;
+    // hOn reports -38 as "no reading"; prefer the zone's own sensor when configured.
+    const sensorState = this._entityState(zone.temperature_entity);
+    const sensorValue = sensorState ? Number(sensorState.state) : NaN;
+    const raw = Number.isFinite(sensorValue) ? sensorValue : zoneState.attributes.current_temperature;
+    const current = Number(raw) === NO_READING ? null : raw;
     const target = zoneState.attributes.temperature;
     const unit = this.hass.config?.unit_system?.temperature ?? "";
     const label = zone.name || zoneState.attributes.friendly_name || "Zone";
@@ -212,7 +224,7 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
 
     return html`
       <div class="zone">
-        <span class="zone-label">${label}</span>
+        ${this._config.zones.length > 1 ? html`<span class="zone-label">${label}</span>` : nothing}
         <span class="current">${current != null ? `${current}${unit}` : "–"}</span>
         ${!off && target != null ? html`<span class="target">→ ${target}${unit}</span>` : nothing}
       </div>
@@ -265,7 +277,7 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
           <div class="name">${name}</div>
           ${this._renderHeaderExtra()}
         </div>
-        <div class="zones">${this._config.zones.map((zone) => this._renderZone(zone))}</div>
+        ${this._hideZones() ? nothing : html`<div class="zones">${this._config.zones.map((zone) => this._renderZone(zone))}</div>`}
         ${this._renderExtraRows()}
         ${this._renderDialog(name)}
       </ha-card>

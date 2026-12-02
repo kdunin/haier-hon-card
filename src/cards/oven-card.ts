@@ -6,7 +6,7 @@ import { HonClimateCardBase, climateCardStyles } from "../base/climate-card-base
 import type { HonOvenCardConfig } from "../types";
 import { toggleEntity } from "../util/controls";
 import { renderProgressBar } from "../util/dialog";
-import { formatMinutes } from "../util/format";
+import { formatMinutes, isNoProgram } from "../util/format";
 
 const ovenStyles: CSSResultGroup = [
   climateCardStyles,
@@ -42,6 +42,11 @@ export class HonOvenCard extends HonClimateCardBase<HonOvenCardConfig> {
     return Boolean(zoneState) && zoneState?.state !== "off" && !UNAVAILABLE.includes(zoneState?.state ?? "");
   }
 
+  /** An idle oven's 0 °C reading is noise; the header already says Off. */
+  protected _hideZones(): boolean {
+    return !this._isOn();
+  }
+
   protected _renderHeaderExtra(): TemplateResult | typeof nothing {
     const remainingState = this._entityState(this._config.remaining_time_entity);
     const zoneState = this._entityState(this._config.zones[0]?.climate_entity);
@@ -69,7 +74,7 @@ export class HonOvenCard extends HonClimateCardBase<HonOvenCardConfig> {
     const current = Number(zoneState?.attributes.current_temperature);
     const target = Number(zoneState?.attributes.temperature);
     const showBar = this._isOn() && Number.isFinite(current) && Number.isFinite(target) && target > 0;
-    const hasProgram = programState && !UNAVAILABLE.includes(programState.state);
+    const hasProgram = programState && !isNoProgram(programState.state);
 
     return html`
       ${showBar ? renderProgressBar((current / target) * 100, "var(--warning-color, #ff9800)") : nothing}

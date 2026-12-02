@@ -154,8 +154,10 @@ name: Fridge
 zones:
   - name: Fridge
     climate_entity: climate.fridge_fridge
+    temperature_entity: sensor.fridge_temperature_fridge   # optional, see below
   - name: Freezer
     climate_entity: climate.fridge_freezer
+    temperature_entity: sensor.fridge_temperature_freezer
   - name: MyZone
     climate_entity: climate.fridge_myzone
 toggles:
@@ -164,6 +166,10 @@ toggles:
   - entity: switch.fridge_auto_set_mode
     name: Auto-Set
 ```
+
+The fridge's climate entities report -38 °C as their current temperature when they have no
+reading. The card shows "–" for that value; set `temperature_entity` on a zone to read the
+current temperature from the zone's own sensor instead.
 
 A **wine cellar** (up to 2 zones) follows the same pattern. Ovens have their own
 card - see below.
