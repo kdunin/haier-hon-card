@@ -5,6 +5,7 @@ import type { HomeAssistant, LovelaceCard } from "custom-card-helpers";
 
 import type { HonSensorCardConfig, HonSensorTileConfig } from "../types";
 import { dialogStyles, renderDialog } from "../util/dialog";
+import { formatBinaryState } from "../util/format";
 import {
   controlStyles,
   fireMoreInfo,
@@ -178,11 +179,18 @@ export abstract class HonSensorCardBase<TConfig extends HonSensorCardConfig = Ho
       return nothing;
     }
     const label = tile.name || tileState.attributes.friendly_name || tile.entity;
-    const unit = tile.unit ?? tileState.attributes.unit_of_measurement ?? "";
+    const isBinary = tile.entity.startsWith("binary_sensor.");
+    const unavailable = ["unavailable", "unknown"].includes(tileState.state);
+    const unit = unavailable || isBinary ? "" : (tile.unit ?? tileState.attributes.unit_of_measurement ?? "");
+    const value = isBinary
+      ? formatBinaryState(tileState.state, tileState.attributes.device_class)
+      : unavailable
+        ? "–"
+        : tileState.state;
     return html`
       <div class="tile" title=${label}>
         <ha-icon icon=${tile.icon || "mdi:circle-medium"}></ha-icon>
-        <div class="tile-value">${tileState.state}${unit ? html`<span class="unit">${unit}</span>` : nothing}</div>
+        <div class="tile-value">${value}${unit ? html`<span class="unit">${unit}</span>` : nothing}</div>
         <div class="tile-label">${label}</div>
       </div>
     `;

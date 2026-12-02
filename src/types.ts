@@ -61,6 +61,8 @@ export interface HonClimateZoneConfig {
   name?: string;
   /** A climate.* entity, e.g. climate.fridge_fridge. Required per zone. */
   climate_entity: string;
+  /** Optional temperature sensor used for the current reading (the climate entity reports -38 for "no reading"). */
+  temperature_entity?: string;
 }
 
 export interface HonToggleConfig {

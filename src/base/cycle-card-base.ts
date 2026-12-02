@@ -14,7 +14,7 @@ import {
   toggleEntity,
 } from "../util/controls";
 import { dialogStyles, renderDialog, renderProgressBar } from "../util/dialog";
-import { formatMinutes } from "../util/format";
+import { formatMinutes, isNoProgram } from "../util/format";
 
 const BASE_TRACKED_KEYS: (keyof HonCycleCardConfig)[] = [
   "status_entity",
@@ -297,7 +297,7 @@ export abstract class HonCycleCardBase<TConfig extends HonCycleCardConfig = HonC
     const showRemaining = remainingState && isActive;
 
     const statusLine = [meta.label, isActive ? phaseState?.state : undefined].filter(Boolean).join(" · ");
-    const programText = programState && !UNAVAILABLE_STATES.includes(programState.state) ? programState.state : "";
+    const programText = programState && !isNoProgram(programState.state) ? programState.state : "";
 
     return html`
       <ha-card class="tappable" @click=${() => this._onCardTap()}>

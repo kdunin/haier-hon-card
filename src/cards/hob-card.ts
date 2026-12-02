@@ -5,7 +5,7 @@ import { customElement } from "lit/decorators.js";
 import { HonSensorCardBase, sensorCardStyles } from "../base/sensor-card-base";
 import type { HonHobCardConfig, HonHobZoneConfig } from "../types";
 import { renderStepper } from "../util/dialog";
-import { formatMinutes } from "../util/format";
+import { formatMinutes, isNoProgram } from "../util/format";
 
 /** Error sensor values that mean "nothing wrong", so no error row is rendered. */
 const NO_ERROR_STATES = ["ok", "none", "no_error", "0", "unknown", "unavailable"];
@@ -145,13 +145,16 @@ export class HonHobCard extends HonSensorCardBase<HonHobCardConfig> {
     const panState = this._entityState(zone.pan_entity);
     const noPan = panState?.state === "off";
 
-    const power = powerState?.state ?? "";
-    const idle = OFF_POWER_STATES.includes(power.toLowerCase());
+    const rawPower = powerState?.state ?? "";
+    const power = ["unavailable", "unknown", ""].includes(rawPower.toLowerCase()) ? "–" : rawPower;
+    const idle = OFF_POWER_STATES.includes(rawPower.toLowerCase());
     const label = zone.name || `Zone ${index + 1}`;
 
     const details = [
-      programState && !idle ? programState.state : "",
-      tempState ? `${tempState.state}${tempState.attributes.unit_of_measurement ?? ""}` : "",
+      programState && !idle && !isNoProgram(programState.state) ? programState.state : "",
+      tempState && !["unavailable", "unknown"].includes(tempState.state) && !(idle && Number(tempState.state) === 0)
+        ? `${tempState.state}${tempState.attributes.unit_of_measurement ?? ""}`
+        : "",
       remainingState && !idle ? formatMinutes(remainingState.state) : "",
     ].filter(Boolean);
 
