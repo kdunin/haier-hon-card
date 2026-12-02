@@ -4,6 +4,7 @@ import { property, state } from "lit/decorators.js";
 import type { HomeAssistant, LovelaceCard } from "custom-card-helpers";
 
 import type { HonSensorCardConfig, HonSensorTileConfig } from "../types";
+import { dialogStyles, renderDialog } from "../util/dialog";
 import {
   controlStyles,
   fireMoreInfo,
@@ -15,12 +16,16 @@ import {
 
 export const sensorCardStyles: CSSResultGroup = [
   controlStyles,
+  dialogStyles,
   css`
     ha-card {
-      padding: 16px;
+      padding: 12px 14px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 8px;
+    }
+    ha-card.tappable {
+      cursor: pointer;
     }
     .header {
       display: flex;
@@ -31,39 +36,40 @@ export const sensorCardStyles: CSSResultGroup = [
       --mdc-icon-size: 28px;
     }
     .header .name {
-      font-size: 1.1em;
+      flex: 1;
+      min-width: 0;
       font-weight: 500;
       color: var(--primary-text-color);
     }
+    .header .status {
+      font-size: 0.85em;
+      color: var(--secondary-text-color);
+    }
     .tiles {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
-      gap: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 16px;
     }
     .tile {
       display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 2px;
-      text-align: center;
+      align-items: baseline;
+      gap: 4px;
     }
     .tile ha-icon {
-      --mdc-icon-size: 20px;
-      color: var(--secondary-text-color);
+      display: none;
     }
     .tile-value {
-      font-size: 1.1em;
-      font-weight: 500;
+      font-weight: 600;
       color: var(--primary-text-color);
     }
     .tile-value .unit {
-      font-size: 0.7em;
+      font-size: 0.75em;
       font-weight: 400;
       color: var(--secondary-text-color);
       margin-left: 2px;
     }
     .tile-label {
-      font-size: 0.75em;
+      font-size: 0.8em;
       color: var(--secondary-text-color);
     }
   `,
@@ -82,6 +88,9 @@ export abstract class HonSensorCardBase<TConfig extends HonSensorCardConfig = Ho
 
   @state() protected _config!: TConfig;
 
+  /** Whether the settings dialog is open. */
+  @state() protected _dialogOpen = false;
+
   public setConfig(config: TConfig): void {
     if (!config.tiles || config.tiles.length === 0) {
       throw new Error('"tiles" must list at least one { entity: ... }');
@@ -94,7 +103,7 @@ export abstract class HonSensorCardBase<TConfig extends HonSensorCardConfig = Ho
   }
 
   protected shouldUpdate(changedProps: PropertyValues): boolean {
-    if (changedProps.has("_config")) {
+    if (changedProps.has("_config") || changedProps.has("_dialogOpen")) {
       return true;
     }
     if (!this._config || !changedProps.has("hass")) {
@@ -145,6 +154,24 @@ export abstract class HonSensorCardBase<TConfig extends HonSensorCardConfig = Ho
     return nothing;
   }
 
+  /** Extension point: extra controls rendered in the settings dialog (below the mode select and toggles). */
+  protected _renderDialogExtras(): TemplateResult | typeof nothing {
+    return nothing;
+  }
+
+  /** Extension point: whether `_renderDialogExtras` has anything to show, so tapping opens the dialog. */
+  protected _hasDialogExtras(): boolean {
+    return false;
+  }
+
+  private _hasDialog(): boolean {
+    return Boolean(this._config.mode_entity || this._config.toggles?.length || this._hasDialogExtras());
+  }
+
+  protected _closeDialog = (): void => {
+    this._dialogOpen = false;
+  };
+
   private _renderTile(tile: HonSensorTileConfig): TemplateResult | typeof nothing {
     const tileState = this._entityState(tile.entity);
     if (!tileState) {
@@ -153,7 +180,7 @@ export abstract class HonSensorCardBase<TConfig extends HonSensorCardConfig = Ho
     const label = tile.name || tileState.attributes.friendly_name || tile.entity;
     const unit = tile.unit ?? tileState.attributes.unit_of_measurement ?? "";
     return html`
-      <div class="tile clickable" title=${label} @click=${() => fireMoreInfo(this, tile.entity)}>
+      <div class="tile" title=${label}>
         <ha-icon icon=${tile.icon || "mdi:circle-medium"}></ha-icon>
         <div class="tile-value">${tileState.state}${unit ? html`<span class="unit">${unit}</span>` : nothing}</div>
         <div class="tile-label">${label}</div>
@@ -176,23 +203,34 @@ export abstract class HonSensorCardBase<TConfig extends HonSensorCardConfig = Ho
       : "var(--primary-text-color)";
 
     const headerEntity = this._config.status_entity ?? this._config.mode_entity;
+    const hasDialog = this._hasDialog();
+    const modeState = this._entityState(this._config.mode_entity);
 
     return html`
-      <ha-card>
-        <div
-          class="header ${headerEntity ? "clickable" : ""}"
-          title=${name}
-          @click=${() => fireMoreInfo(this, headerEntity)}
-        >
+      <ha-card
+        class=${hasDialog || headerEntity ? "tappable" : ""}
+        @click=${() => (hasDialog ? (this._dialogOpen = true) : fireMoreInfo(this, headerEntity))}
+      >
+        <div class="header" title=${name}>
           <ha-icon .icon=${this._defaultIcon()} style="color: ${headerColor}"></ha-icon>
           <div class="name">${name}</div>
+          ${modeState ? html`<span class="status">${modeState.state}</span>` : nothing}
         </div>
         <div class="tiles">${this._config.tiles.map((tile) => this._renderTile(tile))}</div>
         ${this._renderExtraRows()}
-        ${renderProgramSelect(this.hass, this._config.mode_entity, (id, option) =>
-          selectOption(this.hass, id, option),
-        )}
-        ${renderToggleChips(this.hass, this._config.toggles, (id) => toggleEntity(this.hass, id))}
+        ${this._dialogOpen
+          ? renderDialog({
+              title: name,
+              onClose: this._closeDialog,
+              content: html`
+                ${renderProgramSelect(this.hass, this._config.mode_entity, (id, option) =>
+                  selectOption(this.hass, id, option),
+                )}
+                ${renderToggleChips(this.hass, this._config.toggles, (id) => toggleEntity(this.hass, id))}
+                ${this._renderDialogExtras()}
+              `,
+            })
+          : nothing}
       </ha-card>
     `;
   }

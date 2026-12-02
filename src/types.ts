@@ -1,7 +1,7 @@
 import type { LovelaceCardConfig } from "custom-card-helpers";
 
 // ---- Cycle cards: washing machine / tumble dryer / dishwasher -------------
-// (status/program/phase/remaining-time header + optional door + start/stop/pause)
+// (compact status/progress header + optional door; tap opens the settings dialog)
 
 export interface HonCycleCardConfig extends LovelaceCardConfig {
   /** Overrides the name shown in the header. Defaults to the device name derived from status_entity. */
@@ -14,6 +14,12 @@ export interface HonCycleCardConfig extends LovelaceCardConfig {
   phase_entity?: string;
   /** The "Remaining Time" sensor (minutes), e.g. sensor.washing_machine_remaining_time */
   remaining_time_entity?: string;
+  /**
+   * Optional sensor holding the cycle's total length in minutes (e.g. the diagnostic
+   * "Remaining Time" under startProgram). Without it the progress bar's 100% is the largest
+   * remaining time the card has seen this cycle.
+   */
+  total_time_entity?: string;
   /** The "Door" binary_sensor. Shows an open/closed indicator when set. */
   door_entity?: string;
   /** The start/stop switch, e.g. switch.washing_machine_washing_machine. Adds a start/stop button when set. */
@@ -137,7 +143,18 @@ export interface HonHobZoneConfig {
   pan_entity?: string;
 }
 
+export interface HonNumberConfig {
+  /** A number.* entity, e.g. number.induction_hob_temperature. */
+  entity: string;
+  /** Stepper label. Defaults to the entity's friendly_name. */
+  name?: string;
+}
+
 export interface HonHobCardConfig extends HonSensorCardConfig {
+  /** The "Start Program" button entity. Adds a Start button to the settings dialog. */
+  start_entity?: string;
+  /** number.* settings (Temperature, Power Management) shown as steppers in the settings dialog. */
+  numbers?: HonNumberConfig[];
   /** Per-zone entity sets (Z1-Z4). Optional - a single-zone hob can use `tiles` alone. */
   zones?: HonHobZoneConfig[];
   /** Hob-wide "Hot Status" binary_sensor. Surfaces a "Surface still hot" warning while on. */
