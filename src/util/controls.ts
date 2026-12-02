@@ -123,6 +123,12 @@ export function renderToggleChips(
 
 /** Shared styles for `renderProgramSelect` and `renderToggleChips` output. */
 export const controlStyles: CSSResultGroup = css`
+  .clickable-title {
+    cursor: pointer;
+  }
+  .clickable-title:hover {
+    text-decoration: underline;
+  }
   .clickable {
     cursor: pointer;
   }

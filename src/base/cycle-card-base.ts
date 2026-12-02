@@ -304,7 +304,15 @@ export abstract class HonCycleCardBase<TConfig extends HonCycleCardConfig = HonC
         <div class="header" title=${name}>
           <ha-icon .icon=${meta.icon} style="color: ${meta.color}"></ha-icon>
           <div class="title">
-            <div class="name">${name}</div>
+            <div
+              class="name clickable-title"
+              @click=${(e: Event) => {
+                e.stopPropagation();
+                fireMoreInfo(this, this._config.status_entity);
+              }}
+            >
+              ${name}
+            </div>
             <div class="status" style="color: ${meta.color}">${statusLine}</div>
           </div>
           ${showRemaining ? html`<span class="remaining">${formatMinutes(remainingState.state)}</span>` : nothing}

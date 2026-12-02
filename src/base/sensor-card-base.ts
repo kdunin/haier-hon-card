@@ -221,7 +221,17 @@ export abstract class HonSensorCardBase<TConfig extends HonSensorCardConfig = Ho
       >
         <div class="header" title=${name}>
           <ha-icon .icon=${this._defaultIcon()} style="color: ${headerColor}"></ha-icon>
-          <div class="name">${name}</div>
+          <div
+            class="name ${headerEntity ? "clickable-title" : ""}"
+            @click=${(e: Event) => {
+              if (headerEntity) {
+                e.stopPropagation();
+                fireMoreInfo(this, headerEntity);
+              }
+            }}
+          >
+            ${name}
+          </div>
           ${modeState ? html`<span class="status">${modeState.state}</span>` : nothing}
         </div>
         <div class="tiles">${this._config.tiles.map((tile) => this._renderTile(tile))}</div>
