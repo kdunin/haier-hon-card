@@ -7,6 +7,7 @@ import type { HonClimateCardConfig, HonClimateZoneConfig } from "../types";
 import { dialogStyles, renderDialog, renderStepper } from "../util/dialog";
 import {
   controlStyles,
+  fireMoreInfo,
     renderProgramSelect,
   renderToggleChips,
   selectOption,
@@ -182,7 +183,10 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
     const min = Number(zoneState.attributes.min_temp ?? -Infinity);
     const max = Number(zoneState.attributes.max_temp ?? Infinity);
     const entityStep = Number(zoneState.attributes.target_temp_step);
-    const step = Number.isFinite(entityStep) && entityStep > 0 ? entityStep : Math.abs(delta);
+    // Without target_temp_step, fall back to whole degrees when the entity only deals in whole
+    // numbers (hOn fridges and ACs truncate fractions, so +0.5 would silently do nothing).
+    const wholeOnly = [current, min, max].every((n) => !Number.isFinite(n) || Number.isInteger(n));
+    const step = Number.isFinite(entityStep) && entityStep > 0 ? entityStep : wholeOnly ? 1 : Math.abs(delta);
     // Snap to the entity's step grid (anchored at min_temp) so values like 179 become valid.
     const origin = Number.isFinite(min) ? min : 0;
     const direction = delta < 0 ? -1 : 1;
@@ -285,7 +289,15 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
     return html`
       <ha-card @click=${() => (this._dialogOpen = true)}>
         <div class="header" title=${name}>
-          <div class="name">${name}</div>
+          <div
+            class="name clickable-title"
+            @click=${(e: Event) => {
+              e.stopPropagation();
+              fireMoreInfo(this, this._config.status_entity ?? this._config.zones?.[0]?.climate_entity);
+            }}
+          >
+            ${name}
+          </div>
           ${this._renderHeaderExtra()}
         </div>
         ${this._hideZones() ? nothing : html`<div class="zones">${this._config.zones.map((zone) => this._renderZone(zone))}</div>`}
