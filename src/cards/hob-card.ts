@@ -4,7 +4,7 @@ import { customElement } from "lit/decorators.js";
 
 import { HonSensorCardBase, sensorCardStyles } from "../base/sensor-card-base";
 import type { HonHobCardConfig, HonHobZoneConfig } from "../types";
-import { fireMoreInfo } from "../util/controls";
+import { renderStepper } from "../util/dialog";
 import { formatMinutes } from "../util/format";
 
 /** Error sensor values that mean "nothing wrong", so no error row is rendered. */
@@ -18,14 +18,13 @@ const hobStyles: CSSResultGroup = [
   css`
     .zones {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-      gap: 8px;
+      grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+      gap: 6px;
     }
     .zone {
       display: flex;
       flex-direction: column;
-      gap: 2px;
-      padding: 8px;
+      padding: 6px 10px;
       border-radius: 10px;
       background: var(--secondary-background-color);
     }
@@ -54,25 +53,22 @@ const hobStyles: CSSResultGroup = [
       color: var(--disabled-text-color);
     }
     .zone-power {
-      font-size: 1.4em;
-      font-weight: 500;
+      font-size: 1.1em;
+      font-weight: 600;
       color: var(--primary-text-color);
     }
     .zone-detail {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      font-size: 0.8em;
+      font-size: 0.75em;
       color: var(--secondary-text-color);
-    }
-    .zone-detail ha-icon {
-      --mdc-icon-size: 14px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .warnings {
       display: flex;
       flex-wrap: wrap;
-      gap: 16px;
-      font-size: 0.95em;
+      gap: 4px 12px;
+      font-size: 0.85em;
       color: var(--warning-color, #ff9800);
     }
     .warning {
@@ -84,7 +80,7 @@ const hobStyles: CSSResultGroup = [
       color: var(--error-color);
     }
     .warning ha-icon {
-      --mdc-icon-size: 18px;
+      --mdc-icon-size: 16px;
     }
   `,
 ];
@@ -109,7 +105,7 @@ export class HonHobCard extends HonSensorCardBase<HonHobCardConfig> {
   }
 
   public getCardSize(): number {
-    return 2 + Math.ceil((this._config.zones?.length ?? 0) / 2);
+    return 2;
   }
 
   protected _defaultName(): string {
@@ -121,8 +117,8 @@ export class HonHobCard extends HonSensorCardBase<HonHobCardConfig> {
   }
 
   protected _extraTrackedIds(): string[] {
-    const { hot_entity, pan_entity, error_entity } = this._config;
-    const ids = [hot_entity, pan_entity, error_entity];
+    const { hot_entity, pan_entity, error_entity, start_entity } = this._config;
+    const ids = [hot_entity, pan_entity, error_entity, start_entity, ...(this._config.numbers ?? []).map((n) => n.entity)];
     for (const zone of this._config.zones ?? []) {
       ids.push(
         zone.power_entity,
@@ -152,11 +148,15 @@ export class HonHobCard extends HonSensorCardBase<HonHobCardConfig> {
     const power = powerState?.state ?? "";
     const idle = OFF_POWER_STATES.includes(power.toLowerCase());
     const label = zone.name || `Zone ${index + 1}`;
-    const zoneEntity = zone.power_entity ?? zone.program_entity ?? zone.temperature_entity ?? zone.remaining_time_entity;
+
+    const details = [
+      programState && !idle ? programState.state : "",
+      tempState ? `${tempState.state}${tempState.attributes.unit_of_measurement ?? ""}` : "",
+      remainingState && !idle ? formatMinutes(remainingState.state) : "",
+    ].filter(Boolean);
 
     return html`
-      <div class="zone ${idle ? "idle" : ""} ${zoneEntity ? "clickable" : ""}" @click=${() =>
-        fireMoreInfo(this, zoneEntity)}>
+      <div class="zone ${idle ? "idle" : ""}" title=${label}>
         <div class="zone-label">
           <span>${label}</span>
           <span class="zone-flags">
@@ -167,24 +167,57 @@ export class HonHobCard extends HonSensorCardBase<HonHobCardConfig> {
           </span>
         </div>
         <div class="zone-power">${powerState ? power : "–"}</div>
-        ${programState && !idle ? html`<div class="zone-detail">${programState.state}</div>` : nothing}
-        ${tempState
-          ? html`
-              <div class="zone-detail">
-                <ha-icon icon="mdi:thermometer"></ha-icon>
-                <span>${tempState.state}${tempState.attributes.unit_of_measurement ?? ""}</span>
-              </div>
-            `
-          : nothing}
-        ${remainingState && !idle
-          ? html`
-              <div class="zone-detail">
-                <ha-icon icon="mdi:timer-outline"></ha-icon>
-                <span>${formatMinutes(remainingState.state)}</span>
-              </div>
-            `
-          : nothing}
+        ${details.length > 0 ? html`<div class="zone-detail">${details.join(" · ")}</div>` : nothing}
       </div>
+    `;
+  }
+
+  protected _hasDialogExtras(): boolean {
+    return Boolean(this._config.start_entity || this._config.numbers?.length);
+  }
+
+  private _stepNumber(entityId: string, direction: 1 | -1): void {
+    const numberState = this._entityState(entityId);
+    const current = Number(numberState?.state);
+    if (!numberState || !Number.isFinite(current)) {
+      return;
+    }
+    const step = Number(numberState.attributes.step ?? 1);
+    const min = Number(numberState.attributes.min ?? -Infinity);
+    const max = Number(numberState.attributes.max ?? Infinity);
+    const next = Math.min(max, Math.max(min, current + direction * step));
+    void this.hass.callService("number", "set_value", { entity_id: entityId, value: next });
+  }
+
+  /** Temperature / power-management steppers and the Start Program button. */
+  protected _renderDialogExtras(): TemplateResult | typeof nothing {
+    const startEntity = this._config.start_entity;
+    return html`
+      ${(this._config.numbers ?? []).map((n) => {
+        const numberState = this._entityState(n.entity);
+        if (!numberState) {
+          return nothing;
+        }
+        const unit = numberState.attributes.unit_of_measurement ?? "";
+        return renderStepper({
+          label: n.name || numberState.attributes.friendly_name || n.entity,
+          value: `${numberState.state}${unit ? ` ${unit}` : ""}`,
+          onLower: () => this._stepNumber(n.entity, -1),
+          onRaise: () => this._stepNumber(n.entity, 1),
+        });
+      })}
+      ${startEntity && this._entityState(startEntity)
+        ? html`
+            <div class="dialog-actions">
+              <button
+                class="dialog-btn primary"
+                @click=${() => void this.hass.callService("button", "press", { entity_id: startEntity })}
+              >
+                Start program
+              </button>
+            </div>
+          `
+        : nothing}
     `;
   }
 
@@ -210,21 +243,21 @@ export class HonHobCard extends HonSensorCardBase<HonHobCardConfig> {
             <div class="warnings">
               ${stillHot
                 ? html`
-                    <span class="warning clickable" @click=${() => fireMoreInfo(this, this._config.hot_entity)}
+                    <span class="warning"
                       ><ha-icon icon="mdi:heat-wave"></ha-icon> Surface still hot</span
                     >
                   `
                 : nothing}
               ${noPan
                 ? html`
-                    <span class="warning clickable" @click=${() => fireMoreInfo(this, this._config.pan_entity)}
+                    <span class="warning"
                       ><ha-icon icon="mdi:pot-mix-outline"></ha-icon> No pan detected</span
                     >
                   `
                 : nothing}
               ${error
                 ? html`
-                    <span class="warning error clickable" @click=${() => fireMoreInfo(this, this._config.error_entity)}
+                    <span class="warning error"
                       ><ha-icon icon="mdi:alert-circle-outline"></ha-icon> ${error}</span
                     >
                   `

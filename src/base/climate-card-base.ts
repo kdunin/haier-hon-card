@@ -4,10 +4,10 @@ import { property, state } from "lit/decorators.js";
 import type { HomeAssistant, LovelaceCard } from "custom-card-helpers";
 
 import type { HonClimateCardConfig, HonClimateZoneConfig } from "../types";
+import { dialogStyles, renderDialog, renderStepper } from "../util/dialog";
 import {
   controlStyles,
-  fireMoreInfo,
-  renderProgramSelect,
+    renderProgramSelect,
   renderToggleChips,
   selectOption,
   toggleEntity,
@@ -17,62 +17,71 @@ const TEMP_STEP = 0.5;
 
 export const climateCardStyles: CSSResultGroup = [
   controlStyles,
+  dialogStyles,
   css`
     ha-card {
-      padding: 16px;
+      padding: 12px 14px;
       display: flex;
       flex-direction: column;
+      gap: 8px;
+      cursor: pointer;
+    }
+    .header {
+      display: flex;
+      align-items: center;
       gap: 12px;
     }
+    .header ha-icon {
+      --mdc-icon-size: 28px;
+    }
     .header .name {
-      font-size: 1.1em;
+      flex: 1;
+      min-width: 0;
       font-weight: 500;
       color: var(--primary-text-color);
+    }
+    .header .status {
+      font-size: 0.85em;
+      color: var(--secondary-text-color);
+    }
+    .header .headline {
+      font-size: 1.1em;
+      font-weight: 600;
+      color: var(--primary-text-color);
+      white-space: nowrap;
     }
     .zones {
       display: flex;
       flex-wrap: wrap;
-      gap: 16px;
+      gap: 6px 20px;
     }
     .zone {
       display: flex;
-      flex-direction: column;
-      gap: 4px;
-      min-width: 100px;
+      align-items: baseline;
+      gap: 6px;
     }
     .zone-label {
       font-size: 0.85em;
       color: var(--secondary-text-color);
     }
     .current {
-      font-size: 1.4em;
-      font-weight: 500;
+      font-size: 1.15em;
+      font-weight: 600;
       color: var(--primary-text-color);
-    }
-    .target-stepper {
-      display: flex;
-      align-items: center;
-      gap: 4px;
     }
     .target {
-      min-width: 3em;
-      text-align: center;
+      font-size: 0.8em;
       color: var(--secondary-text-color);
     }
-    .icon-button.small {
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      border: none;
-      background: var(--secondary-background-color);
-      color: var(--primary-text-color);
-      cursor: pointer;
+    .row {
       display: flex;
       align-items: center;
-      justify-content: center;
+      gap: 8px;
+      color: var(--secondary-text-color);
+      font-size: 0.85em;
     }
-    .icon-button.small:hover {
-      background: var(--divider-color);
+    .row ha-icon {
+      --mdc-icon-size: 16px;
     }
     .not-found {
       color: var(--error-color);
@@ -97,6 +106,9 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
 
   @state() protected _config!: TConfig;
 
+  /** Whether the settings dialog is open. */
+  @state() protected _dialogOpen = false;
+
   public setConfig(config: TConfig): void {
     if (!config.zones || config.zones.length === 0) {
       throw new Error('"zones" must list at least one { climate_entity: ... }');
@@ -105,11 +117,11 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
   }
 
   public getCardSize(): number {
-    return 2 + this._config.zones.length;
+    return 2;
   }
 
   protected shouldUpdate(changedProps: PropertyValues): boolean {
-    if (changedProps.has("_config")) {
+    if (changedProps.has("_config") || changedProps.has("_dialogOpen")) {
       return true;
     }
     if (!this._config || !changedProps.has("hass")) {
@@ -155,7 +167,7 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
     return nothing;
   }
 
-  private _step(zone: HonClimateZoneConfig, delta: number): void {
+  protected _step(zone: HonClimateZoneConfig, delta: number): void {
     const zoneState = this._entityState(zone.climate_entity);
     if (!zoneState) {
       return;
@@ -173,6 +185,20 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
     });
   }
 
+  /** Extension point: compact status shown in the header (e.g. the oven's preheat progress). */
+  protected _renderHeaderExtra(): TemplateResult | typeof nothing {
+    return nothing;
+  }
+
+  /** Extension point: extra controls rendered at the bottom of the settings dialog. */
+  protected _renderDialogExtras(): TemplateResult | typeof nothing {
+    return nothing;
+  }
+
+  protected _closeDialog = (): void => {
+    this._dialogOpen = false;
+  };
+
   private _renderZone(zone: HonClimateZoneConfig): TemplateResult {
     const zoneState = this._entityState(zone.climate_entity);
     if (!zoneState) {
@@ -186,25 +212,43 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
 
     return html`
       <div class="zone">
-        <div class="zone-label clickable" title=${label} @click=${() => fireMoreInfo(this, zone.climate_entity)}>
-          ${label}
-        </div>
+        <span class="zone-label">${label}</span>
         <span class="current">${current != null ? `${current}${unit}` : "–"}</span>
-        ${!off && target != null
-          ? html`
-              <div class="target-stepper">
-                <button class="icon-button small" title="Lower target" @click=${() => this._step(zone, -TEMP_STEP)}>
-                  <ha-icon icon="mdi:minus"></ha-icon>
-                </button>
-                <span class="target">${target}${unit}</span>
-                <button class="icon-button small" title="Raise target" @click=${() => this._step(zone, TEMP_STEP)}>
-                  <ha-icon icon="mdi:plus"></ha-icon>
-                </button>
-              </div>
-            `
-          : nothing}
+        ${!off && target != null ? html`<span class="target">→ ${target}${unit}</span>` : nothing}
       </div>
     `;
+  }
+
+  private _renderDialog(name: string): TemplateResult | typeof nothing {
+    if (!this._dialogOpen) {
+      return nothing;
+    }
+    const unit = this.hass.config?.unit_system?.temperature ?? "";
+    return renderDialog({
+      title: name,
+      onClose: this._closeDialog,
+      content: html`
+        ${this._config.zones.map((zone) => {
+          const zoneState = this._entityState(zone.climate_entity);
+          const target = zoneState?.attributes.temperature;
+          if (!zoneState || target == null) {
+            return nothing;
+          }
+          const label = zone.name || zoneState.attributes.friendly_name || "Target";
+          return renderStepper({
+            label: `${label} target`,
+            value: `${target}${unit}`,
+            onLower: () => this._step(zone, -TEMP_STEP),
+            onRaise: () => this._step(zone, TEMP_STEP),
+          });
+        })}
+        ${renderProgramSelect(this.hass, this._config.program_entity, (id, option) =>
+          selectOption(this.hass, id, option),
+        )}
+        ${renderToggleChips(this.hass, this._config.toggles, (id) => toggleEntity(this.hass, id))}
+        ${this._renderDialogExtras()}
+      `,
+    });
   }
 
   protected render(): TemplateResult {
@@ -215,23 +259,15 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
     const statusState = this._entityState(this._config.status_entity);
     const name = this._config.name || statusState?.attributes.friendly_name || this._defaultName();
 
-    const headerEntity = this._config.status_entity;
-
     return html`
-      <ha-card>
-        <div
-          class="header ${headerEntity ? "clickable" : ""}"
-          title=${name}
-          @click=${() => fireMoreInfo(this, headerEntity)}
-        >
+      <ha-card @click=${() => (this._dialogOpen = true)}>
+        <div class="header" title=${name}>
           <div class="name">${name}</div>
+          ${this._renderHeaderExtra()}
         </div>
         <div class="zones">${this._config.zones.map((zone) => this._renderZone(zone))}</div>
         ${this._renderExtraRows()}
-        ${renderProgramSelect(this.hass, this._config.program_entity, (id, option) =>
-          selectOption(this.hass, id, option),
-        )}
-        ${renderToggleChips(this.hass, this._config.toggles, (id) => toggleEntity(this.hass, id))}
+        ${this._renderDialog(name)}
       </ha-card>
     `;
   }

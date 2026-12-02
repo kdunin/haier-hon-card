@@ -57,10 +57,17 @@ status_entity: sensor.washing_machine_machine_status         # required
 program_entity: sensor.washing_machine_program
 phase_entity: sensor.washing_machine_program_phase
 remaining_time_entity: sensor.washing_machine_remaining_time
+total_time_entity: sensor.washing_machine_remaining_time_2     # optional, cycle length for the progress bar
 door_entity: binary_sensor.washing_machine_door
-power_entity: switch.washing_machine_washing_machine          # adds a start/stop button
-pause_entity: switch.washing_machine_pause_washing_machine     # adds a pause/resume button
+power_entity: switch.washing_machine_washing_machine          # start/stop button in the settings dialog
+pause_entity: switch.washing_machine_pause_washing_machine     # pause/resume button in the settings dialog
 ```
+
+The card itself only shows status: name, status and phase, time left, a progress bar
+while a cycle runs, and the program. Tapping it opens a settings dialog with the
+`selects`, `toggles` and start/stop/pause buttons. Without `total_time_entity` the
+progress bar treats the largest remaining time seen during the cycle as 100%, so a
+cycle already running when the page loads starts at 0%.
 
 A tumble dryer or washer-dryer uses the exact same config shape, just pointed
 at that appliance's entities.
@@ -70,8 +77,7 @@ at that appliance's entities.
 Both `hon-washing-machine-card` and `hon-dishwasher-card` also accept `selects`
 and `toggles`, for the pre-start `select.*`/`switch.*` config entities each
 appliance exposes (program, spin speed, half load, ...). The first `selects`
-entry renders inline; any further ones collapse behind a "N more settings"
-expander. `toggles` chips are always visible.
+entry and all `toggles` chips appear in the settings dialog opened by tapping the card.
 
 ```yaml
 selects:
@@ -270,7 +276,15 @@ tiles:
 hot_entity: binary_sensor.induction_hob_hot_status       # hob-wide "Surface still hot"
 pan_entity: binary_sensor.induction_hob_pan_status         # hob-wide "No pan detected" when off
 error_entity: sensor.induction_hob_error
+mode_entity: select.induction_hob_program                 # in the settings dialog
+start_entity: button.induction_hob_start_program           # "Start program" button in the dialog
+numbers:                                                   # steppers in the dialog
+  - entity: number.induction_hob_temperature
+  - entity: number.induction_hob_power_management
 ```
+
+The card shows zone status only; tapping it opens a dialog with the program select,
+the `numbers` steppers, `toggles` and the start button. The hob has no stop command.
 
 A single-zone hob (or one without per-zone entities) can skip `zones` entirely
 and use `tiles` the same way the hood card does.
