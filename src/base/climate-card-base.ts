@@ -1,97 +1,38 @@
-import { LitElement, css, html, nothing } from "lit";
+import { LitElement, html, nothing } from "lit";
 import type { CSSResultGroup, PropertyValues, TemplateResult } from "lit";
 import { property, state } from "lit/decorators.js";
 import type { HomeAssistant, LovelaceCard } from "custom-card-helpers";
 
 import type { HonClimateCardConfig, HonClimateZoneConfig } from "../types";
-import { dialogStyles, renderDialog, renderStepper } from "../util/dialog";
+import { dialogStyles, renderDialog, renderSection, renderStepper } from "../util/dialog";
 import {
   controlStyles,
-  fireMoreInfo,
-    renderProgramSelect,
+  renderProgramSelect,
   renderToggleChips,
   selectOption,
   toggleEntity,
 } from "../util/controls";
+import type { ChipSpec, StatusPill, TileSpec } from "../util/card-ui";
+import { ACCENTS, cardStyles, renderChips, renderHeader, renderTiles } from "../util/card-ui";
+import { formatOptionLabel } from "../util/format";
 
 const TEMP_STEP = 0.5;
 
 /** Sentinel the hOn integration's climate entities report when the zone has no reading. */
 const NO_READING = -38;
 
-export const climateCardStyles: CSSResultGroup = [
-  controlStyles,
-  dialogStyles,
-  css`
-    ha-card {
-      padding: 12px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      cursor: pointer;
-    }
-    .header {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-    .header ha-icon {
-      --mdc-icon-size: 28px;
-    }
-    .header .name {
-      flex: 1;
-      min-width: 0;
-      font-weight: 500;
-      color: var(--primary-text-color);
-    }
-    .header .status {
-      font-size: 0.85em;
-      color: var(--secondary-text-color);
-    }
-    .header .headline {
-      font-size: 1.1em;
-      font-weight: 600;
-      color: var(--primary-text-color);
-      white-space: nowrap;
-    }
-    .zones {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px 20px;
-    }
-    .zone {
-      display: flex;
-      align-items: baseline;
-      gap: 6px;
-    }
-    .zone-label {
-      font-size: 0.85em;
-      color: var(--secondary-text-color);
-    }
-    .current {
-      font-size: 1.15em;
-      font-weight: 600;
-      color: var(--primary-text-color);
-    }
-    .target {
-      font-size: 0.8em;
-      color: var(--secondary-text-color);
-    }
-    .row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      color: var(--secondary-text-color);
-      font-size: 0.85em;
-    }
-    .row ha-icon {
-      --mdc-icon-size: 16px;
-    }
-    .not-found {
-      color: var(--error-color);
-    }
-  `,
-];
+export const climateCardStyles: CSSResultGroup = [controlStyles, dialogStyles, cardStyles];
+
+/** Labels for a climate entity's hvac mode, shown in the header pill. */
+const HVAC_PILLS: Record<string, StatusPill> = {
+  off: { label: "Off", tone: "idle" },
+  cool: { label: "Cooling", tone: "ok" },
+  heat: { label: "Heating", tone: "warn" },
+  heat_cool: { label: "Auto", tone: "ok" },
+  auto: { label: "Auto", tone: "ok" },
+  dry: { label: "Drying", tone: "ok" },
+  fan_only: { label: "Fan", tone: "ok" },
+};
 
 /**
  * Shared implementation for temperature-driven appliances (AC, oven,
@@ -204,9 +145,44 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
     return false;
   }
 
-  /** Extension point: compact status shown in the header (e.g. the oven's preheat progress). */
-  protected _renderHeaderExtra(): TemplateResult | typeof nothing {
-    return nothing;
+  /** Header badge icon when the config sets none; `name` is the resolved card name. */
+  protected _defaultIcon(name: string): string {
+    if (/fridge|refrigerator|freezer/i.test(name)) {
+      return "mdi:fridge-outline";
+    }
+    if (/wine/i.test(name)) {
+      return "mdi:glass-wine";
+    }
+    if (/\bair\b|\bac\b|condition/i.test(name)) {
+      return "mdi:air-conditioner";
+    }
+    return "mdi:thermometer";
+  }
+
+  /** Header badge colour when the config sets none. */
+  protected _defaultAccent(_name: string): string {
+    return ACCENTS.fridge;
+  }
+
+  /** Header status pill; by default the first zone's hvac mode ("Cooling", "Off", ...). */
+  protected _statusPill(): StatusPill | undefined {
+    const zoneState = this._entityState(this._config.zones[0]?.climate_entity);
+    if (!zoneState) {
+      return undefined;
+    }
+    if (["unavailable", "unknown"].includes(zoneState.state)) {
+      return { label: "Unavailable", tone: "idle" };
+    }
+    return HVAC_PILLS[zoneState.state] ?? { label: formatOptionLabel(zoneState.state), tone: "ok" };
+  }
+
+  /** Header subtitle; by default the program/mode select's current option. */
+  protected _subtitle(): string {
+    const programState = this._entityState(this._config.program_entity);
+    if (!programState || ["unavailable", "unknown"].includes(programState.state)) {
+      return "";
+    }
+    return formatOptionLabel(programState.state);
   }
 
   /** Extension point: extra controls rendered at the bottom of the settings dialog. */
@@ -218,28 +194,47 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
     this._dialogOpen = false;
   };
 
-  private _renderZone(zone: HonClimateZoneConfig): TemplateResult {
+  private _zoneTile(zone: HonClimateZoneConfig): TileSpec {
     const zoneState = this._entityState(zone.climate_entity);
     if (!zoneState) {
-      return html`<div class="not-found">Entity not found: ${zone.climate_entity}</div>`;
+      return { label: "Entity not found", value: zone.climate_entity };
     }
     // hOn reports -38 as "no reading"; prefer the zone's own sensor when configured.
     const sensorState = this._entityState(zone.temperature_entity);
     const sensorValue = sensorState ? Number(sensorState.state) : NaN;
     const raw = Number.isFinite(sensorValue) ? sensorValue : zoneState.attributes.current_temperature;
-    const current = Number(raw) === NO_READING ? null : raw;
+    const current = raw == null || Number(raw) === NO_READING ? null : raw;
     const target = zoneState.attributes.temperature;
     const unit = this.hass.config?.unit_system?.temperature ?? "";
-    const label = zone.name || zoneState.attributes.friendly_name || "Zone";
+    const label =
+      zone.name ||
+      (this._config.zones.length > 1 ? zoneState.attributes.friendly_name : undefined) ||
+      "Temperature";
     const off = zoneState.state === "off";
+    return {
+      label: !off && target != null ? `${label} · target ${target}` : label,
+      value: current != null ? String(current) : "–",
+      unit: current != null ? unit : "",
+      entity: zone.temperature_entity && Number.isFinite(sensorValue) ? zone.temperature_entity : zone.climate_entity,
+    };
+  }
 
-    return html`
-      <div class="zone">
-        ${this._config.zones.length > 1 ? html`<span class="zone-label">${label}</span>` : nothing}
-        <span class="current">${current != null ? `${current}${unit}` : "–"}</span>
-        ${!off && target != null ? html`<span class="target">→ ${target}${unit}</span>` : nothing}
-      </div>
-    `;
+  /** On/off chips for the configured toggles; read-only on the card (the dialog toggles them). */
+  private _toggleChips(): (ChipSpec | undefined)[] {
+    return (this._config.toggles ?? []).map((toggle) => {
+      const toggleState = this._entityState(toggle.entity);
+      if (!toggleState) {
+        return undefined;
+      }
+      const on = toggleState.state === "on";
+      const label = toggle.name || toggleState.attributes.friendly_name || toggle.entity;
+      return { label: `${label} ${on ? "on" : "off"}`, tone: on ? "info" : undefined, entity: toggle.entity };
+    });
+  }
+
+  /** Settings dialog subtitle; by default the header pill's label. */
+  protected _dialogSubtitle(): string {
+    return this._statusPill()?.label ?? "";
   }
 
   private _renderDialog(name: string): TemplateResult | typeof nothing {
@@ -247,32 +242,43 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
       return nothing;
     }
     const unit = this.hass.config?.unit_system?.temperature ?? "";
+    const single = this._config.zones.length === 1;
+    const programEntity = this._config.program_entity;
+    const hasProgram = Boolean(programEntity && this._entityState(programEntity));
+    const hasToggles = (this._config.toggles ?? []).some((toggle) => this._entityState(toggle.entity));
     return renderDialog({
       title: name,
+      subtitle: this._dialogSubtitle(),
       onClose: this._closeDialog,
       content: html`
+        ${hasProgram
+          ? html`${renderSection("Program")}${renderProgramSelect(this.hass, programEntity, (id, option) =>
+              selectOption(this.hass, id, option),
+            )}`
+          : nothing}
         ${this._config.zones.map((zone) => {
           const zoneState = this._entityState(zone.climate_entity);
           const target = zoneState?.attributes.temperature;
           if (!zoneState || target == null) {
             return nothing;
           }
-          const label =
-            zone.name ||
-            (this._config.zones.length === 1 ? this._config.name : undefined) ||
-            zoneState.attributes.friendly_name ||
-            "Target";
+          const label = single
+            ? "Target temperature"
+            : `${zone.name || zoneState.attributes.friendly_name || "Zone"} target`;
           return renderStepper({
-            label: `${label} target`,
-            value: `${target}${unit}`,
+            label,
+            value: `${target} ${unit}`.trim(),
             onLower: () => this._step(zone, -TEMP_STEP),
             onRaise: () => this._step(zone, TEMP_STEP),
           });
         })}
-        ${renderProgramSelect(this.hass, this._config.program_entity, (id, option) =>
-          selectOption(this.hass, id, option),
-        )}
-        ${renderToggleChips(this.hass, this._config.toggles, (id) => toggleEntity(this.hass, id))}
+        ${hasToggles
+          ? html`${hasProgram ? nothing : renderSection("Modes")}${renderToggleChips(
+              this.hass,
+              this._config.toggles,
+              (id) => toggleEntity(this.hass, id),
+            )}`
+          : nothing}
         ${this._renderDialogExtras()}
       `,
     });
@@ -285,23 +291,23 @@ export abstract class HonClimateCardBase<TConfig extends HonClimateCardConfig = 
 
     const statusState = this._entityState(this._config.status_entity);
     const name = this._config.name || statusState?.attributes.friendly_name || this._defaultName();
+    const pill = this._statusPill();
+    const unavailable = pill?.label === "Unavailable";
 
     return html`
-      <ha-card @click=${() => (this._dialogOpen = true)}>
-        <div class="header" title=${name}>
-          <div
-            class="name clickable-title"
-            @click=${(e: Event) => {
-              e.stopPropagation();
-              fireMoreInfo(this, this._config.status_entity ?? this._config.zones?.[0]?.climate_entity);
-            }}
-          >
-            ${name}
-          </div>
-          ${this._renderHeaderExtra()}
-        </div>
-        ${this._hideZones() ? nothing : html`<div class="zones">${this._config.zones.map((zone) => this._renderZone(zone))}</div>`}
+      <ha-card class="tappable" @click=${() => (this._dialogOpen = true)}>
+        ${renderHeader(this, {
+          icon: this._config.icon ?? this._defaultIcon(name),
+          accent: unavailable ? ACCENTS.unavailable : (this._config.color ?? this._defaultAccent(name)),
+          name,
+          nameEntity: this._config.status_entity ?? this._config.zones?.[0]?.climate_entity,
+          sub: this._subtitle(),
+          pill,
+          chevron: true,
+        })}
+        ${this._hideZones() ? nothing : renderTiles(this, this._config.zones.map((zone) => this._zoneTile(zone)))}
         ${this._renderExtraRows()}
+        ${renderChips(this, this._toggleChips())}
         ${this._renderDialog(name)}
       </ha-card>
     `;

@@ -2,6 +2,7 @@ import { customElement } from "lit/decorators.js";
 
 import { HonSensorCardBase, sensorCardStyles } from "../base/sensor-card-base";
 import type { HonSensorCardConfig } from "../types";
+import { ACCENTS } from "../util/card-ui";
 
 @customElement("hon-hood-card")
 export class HonHoodCard extends HonSensorCardBase<HonSensorCardConfig> {
@@ -15,6 +16,10 @@ export class HonHoodCard extends HonSensorCardBase<HonSensorCardConfig> {
 
   protected _defaultIcon(): string {
     return "mdi:fan";
+  }
+
+  protected _defaultAccent(): string {
+    return ACCENTS.hood;
   }
 
   static get styles() {

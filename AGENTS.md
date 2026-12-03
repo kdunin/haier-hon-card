@@ -21,9 +21,11 @@ src/
     climate-card-base.ts           1-3 climate zones with target-temp stepper (climate, oven)
     sensor-card-base.ts            tiles + mode select + toggles (air purifier, hood, hob)
   cards/                           thin @customElement subclasses of a base
-  util/controls.ts                 toggleEntity, selectOption, fireMoreInfo, select/chip renderers, controlStyles
+  util/card-ui.ts                  renderHeader (badge, pill, chevron), renderProgress, renderTiles, renderChips, cardStyles
+  util/controls.ts                 toggleEntity, selectOption, fireMoreInfo, select-field/switch-row renderers, controlStyles
+  util/dialog.ts                   renderDialog, renderSection, renderStepper, renderNumberSteppers, renderActions, renderNote, dialogStyles
   util/format.ts                   formatMinutes()
-  const.ts                         STATUS_META (machine status -> label/icon/color), UNAVAILABLE_STATES
+  const.ts                         STATUS_META (machine status -> label/pill tone), UNAVAILABLE_STATES
   types.ts                         one config interface per card
   global.d.ts                      window.customCards typing
 .github/workflows/                 ci.yml (typecheck, lint, build), release.yml (attach dist/haier-hon-card.js)
@@ -50,7 +52,7 @@ There is no test suite. CI runs `npm ci`, `typecheck`, `lint` and `build`, so ru
 - **Re-rendering is gated by `shouldUpdate`:** a card only re-renders when one of its tracked entity states changes. Any new entity-ID config field must be tracked, or the card goes stale:
   - cycle base: return the config keys from `_extraTrackedKeys()`
   - climate and sensor bases: return the IDs from `_extraTrackedIds()`
-- Put appliance-specific UI in the `_renderExtraRows()` extension point rather than copying base render code.
+- Put appliance-specific UI in the `_renderExtraRows()` extension point rather than copying base render code. Build card content from `util/card-ui.ts` (header, progress, tiles, chips) so every card matches the design; set a card's badge with `_defaultIcon()` / `_defaultAccent()` (`ACCENTS`).
 - `setConfig` throws an `Error` for missing required fields: `status_entity` (cycle), `zones` (climate), `tiles` (sensor), and `zones` or `tiles` (hob).
 - Make service calls and open dialogs through `util/controls.ts`:
   - `toggleEntity` calls `<domain>.toggle`

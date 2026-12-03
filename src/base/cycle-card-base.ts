@@ -11,11 +11,19 @@ import {
   renderSelectRow,
   renderToggleChips,
   selectOption,
-  stepNumber,
   toggleEntity,
 } from "../util/controls";
-import { dialogStyles, renderDialog, renderProgressBar, renderStepper } from "../util/dialog";
+import type { DialogAction } from "../util/dialog";
+import {
+  dialogStyles,
+  renderActions,
+  renderDialog,
+  renderNumberSteppers,
+  renderSection,
+} from "../util/dialog";
 import { formatMinutes, isNoProgram } from "../util/format";
+import type { ChipSpec } from "../util/card-ui";
+import { ACCENTS, cardStyles, renderChips, renderHeader, renderProgress, renderTiles, tileFromEntity } from "../util/card-ui";
 
 const BASE_TRACKED_KEYS: (keyof HonCycleCardConfig)[] = [
   "status_entity",
@@ -31,74 +39,12 @@ const BASE_TRACKED_KEYS: (keyof HonCycleCardConfig)[] = [
 export const cycleCardStyles: CSSResultGroup = [
   controlStyles,
   dialogStyles,
+  cardStyles,
   css`
-  ha-card {
-    padding: 12px 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  ha-card.tappable {
-    cursor: pointer;
-  }
-  .header {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  .header > ha-icon {
-    --mdc-icon-size: 28px;
-  }
-  .title {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-width: 0;
-  }
-  .name {
-    font-weight: 500;
-    color: var(--primary-text-color);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .status {
-    font-size: 0.85em;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .remaining {
-    font-size: 1.1em;
-    font-weight: 600;
-    color: var(--primary-text-color);
-    white-space: nowrap;
-  }
-  .door {
-    --mdc-icon-size: 18px;
-    color: var(--disabled-text-color);
-  }
-  .door.open {
-    color: var(--warning-color, #ff9800);
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--secondary-text-color);
-    font-size: 0.85em;
-  }
-  .row ha-icon {
-    --mdc-icon-size: 16px;
-  }
-  .not-found {
-    padding: 16px;
-    color: var(--error-color);
-  }
-  .dialog .toggles {
-    margin-top: 4px;
-  }
-`,
+    .not-found {
+      padding: 16px;
+    }
+  `,
 ];
 
 /**
@@ -168,6 +114,9 @@ export abstract class HonCycleCardBase<TConfig extends HonCycleCardConfig = HonC
     for (const number of this._config.numbers ?? []) {
       ids.push(number.entity);
     }
+    for (const tile of this._config.tiles ?? []) {
+      ids.push(tile.entity);
+    }
     return ids;
   }
 
@@ -188,7 +137,22 @@ export abstract class HonCycleCardBase<TConfig extends HonCycleCardConfig = HonC
     return friendlyName.replace(/\s+(Machine Status)$/i, "");
   }
 
-  /** Extension point: extra rows rendered between the remaining-time row and the start/stop actions. */
+  /** Header badge icon when the config sets none; `name` is the resolved card name. */
+  protected _defaultIcon(name: string): string {
+    return /dry/i.test(name) && !/wash/i.test(name) ? "mdi:tumble-dryer" : "mdi:washing-machine";
+  }
+
+  /** Header badge colour when the config sets none. */
+  protected _defaultAccent(name: string): string {
+    return /dry/i.test(name) && !/wash/i.test(name) ? ACCENTS.dryer : ACCENTS.washer;
+  }
+
+  /** Extension point: extra status chips shown after the door chip (e.g. the dishwasher's salt and rinse aid). */
+  protected _extraChips(): (ChipSpec | undefined)[] {
+    return [];
+  }
+
+  /** Extension point: extra rows rendered at the bottom of the card. */
   protected _renderExtraRows(): TemplateResult | typeof nothing {
     return nothing;
   }
@@ -222,59 +186,48 @@ export abstract class HonCycleCardBase<TConfig extends HonCycleCardConfig = HonC
     }
   }
 
-  private _renderDialog(name: string, statusLabel: string, isRunning: boolean): TemplateResult | typeof nothing {
+  private _renderDialog(name: string, subtitle: string, isActive: boolean, isPaused: boolean): TemplateResult | typeof nothing {
     if (!this._dialogOpen) {
       return nothing;
     }
-    const selects = this._config.selects ?? [];
+    const [firstSelect, ...otherSelects] = (this._config.selects ?? []).filter((select) => this._entityState(select.entity));
     const onSelect = (id: string, option: string) => selectOption(this.hass, id, option);
     const powerEntity = this._config.power_entity;
     const pauseEntity = this._config.pause_entity;
+    const hasToggles = (this._config.toggles ?? []).some((toggle) => this._entityState(toggle.entity));
+    const actions: DialogAction[] = [];
+    if (powerEntity) {
+      actions.push({
+        label: isActive ? "Stop" : "Start",
+        primary: !isActive,
+        onClick: () => toggleEntity(this.hass, powerEntity),
+      });
+    }
+    if (pauseEntity && isActive) {
+      actions.unshift({
+        label: isPaused ? "Resume" : "Pause",
+        primary: isPaused,
+        onClick: () => toggleEntity(this.hass, pauseEntity),
+      });
+    }
     return renderDialog({
       title: name,
-      subtitle: statusLabel,
+      subtitle,
       onClose: () => {
         this._dialogOpen = false;
       },
       content: html`
-        ${selects.map((select) => renderSelectRow(this.hass, select, onSelect))}
-        ${(this._config.numbers ?? []).map((n) => {
-          const numberState = this._entityState(n.entity);
-          if (!numberState) {
-            return nothing;
-          }
-          const unit = numberState.attributes.unit_of_measurement ?? "";
-          return renderStepper({
-            label: n.name || numberState.attributes.friendly_name || n.entity,
-            value: `${numberState.state}${unit ? ` ${unit}` : ""}`,
-            onLower: () => stepNumber(this.hass, n.entity, -1),
-            onRaise: () => stepNumber(this.hass, n.entity, 1),
-          });
-        })}
-        ${renderToggleChips(this.hass, this._config.toggles, (id) => toggleEntity(this.hass, id))}
-        ${powerEntity || pauseEntity
-          ? html`
-              <div class="dialog-actions">
-                ${powerEntity
-                  ? html`
-                      <button
-                        class="dialog-btn ${isRunning ? "" : "primary"}"
-                        @click=${() => toggleEntity(this.hass, powerEntity)}
-                      >
-                        ${isRunning ? "Stop" : "Start"}
-                      </button>
-                    `
-                  : nothing}
-                ${pauseEntity
-                  ? html`
-                      <button class="dialog-btn" @click=${() => toggleEntity(this.hass, pauseEntity)}>
-                        Pause / resume
-                      </button>
-                    `
-                  : nothing}
-              </div>
-            `
+        ${firstSelect ? html`${renderSection("Program")}${renderSelectRow(this.hass, firstSelect, onSelect)}` : nothing}
+        ${otherSelects.length > 0
+          ? html`<div class="field-grid">${otherSelects.map((select) => renderSelectRow(this.hass, select, onSelect))}</div>`
           : nothing}
+        ${renderNumberSteppers(this.hass, this._config.numbers)}
+        ${hasToggles
+          ? html`${renderSection("Options")}${renderToggleChips(this.hass, this._config.toggles, (id) =>
+              toggleEntity(this.hass, id),
+            )}`
+          : nothing}
+        ${renderActions(actions)}
       `,
     });
   }
@@ -306,51 +259,62 @@ export abstract class HonCycleCardBase<TConfig extends HonCycleCardConfig = HonC
     const name = this._config.name || this._deviceName(statusState.attributes.friendly_name);
     const isRunning = statusKey === "running";
     const isActive = isRunning || statusKey === "pause";
-    const doorOpen = doorState?.state === "on";
 
     const remaining = Number(remainingState?.state);
-    const showProgress = isActive && this._totalMinutes > 0 && Number.isFinite(remaining);
-    const percent = showProgress ? ((this._totalMinutes - remaining) / this._totalMinutes) * 100 : 0;
-    const showRemaining = remainingState && isActive;
-
-    const statusLine = [meta.label, isActive ? phaseState?.state : undefined].filter(Boolean).join(" · ");
+    const hasRemaining = Number.isFinite(remaining) && remaining > 0;
+    const percent =
+      this._totalMinutes > 0 && Number.isFinite(remaining)
+        ? ((this._totalMinutes - remaining) / this._totalMinutes) * 100
+        : undefined;
+    const phase = phaseState && !UNAVAILABLE_STATES.includes(phaseState.state.toLowerCase()) ? phaseState.state : "";
+    const phaseLabel = phase ? `Phase: ${phase.replace(/_/g, " ").toLowerCase()}` : meta.label;
     const programText = programState && !isNoProgram(programState.state) ? programState.state : "";
+    const accent = isUnavailable ? ACCENTS.unavailable : (this._config.color ?? this._defaultAccent(name));
+    const progressColor = statusKey === "pause" ? "var(--warning-color, #ff9800)" : accent;
+
+    const doorOpen = doorState?.state === "on";
+    const doorChip: ChipSpec | undefined = doorState
+      ? {
+          label: doorOpen ? "Door open" : "Door closed",
+          tone: doorOpen && isActive ? "warn" : undefined,
+          entity: this._config.door_entity,
+        }
+      : undefined;
+    const hasControls = this._hasControls();
 
     return html`
       <ha-card class="tappable" @click=${() => this._onCardTap()}>
-        <div class="header" title=${name}>
-          <ha-icon .icon=${meta.icon} style="color: ${meta.color}"></ha-icon>
-          <div class="title">
-            <div
-              class="name clickable-title"
-              @click=${(e: Event) => {
-                e.stopPropagation();
-                fireMoreInfo(this, this._config.status_entity);
-              }}
-            >
-              ${name}
-            </div>
-            <div class="status" style="color: ${meta.color}">${statusLine}</div>
-          </div>
-          ${showRemaining ? html`<span class="remaining">${formatMinutes(remainingState.state)}</span>` : nothing}
-          ${doorState
-            ? html`
-                <ha-icon
-                  class="door ${doorOpen ? "open" : ""}"
-                  .icon=${doorOpen ? "mdi:door-open" : "mdi:door-closed-lock"}
-                  title=${doorOpen ? "Door open" : "Door closed"}
-                  @click=${(e: Event) => {
-                    e.stopPropagation();
-                    fireMoreInfo(this, this._config.door_entity);
-                  }}
-                ></ha-icon>
-              `
-            : nothing}
-        </div>
-        ${showProgress ? renderProgressBar(percent, meta.color) : nothing}
-        ${programText ? html`<div class="row">${programText}</div>` : nothing}
+        ${renderHeader(this, {
+          icon: this._config.icon ?? this._defaultIcon(name),
+          accent,
+          name,
+          nameEntity: this._config.status_entity,
+          sub: programText,
+          pill: isRunning ? { ...meta, color: accent } : meta,
+          chevron: hasControls,
+        })}
+        ${isActive
+          ? renderProgress({
+              label: phaseLabel,
+              value: hasRemaining ? `${formatMinutes(remaining)} left` : undefined,
+              percent,
+              color: progressColor,
+            })
+          : nothing}
+        ${renderTiles(this, (this._config.tiles ?? []).map((tile) => tileFromEntity(this.hass, tile)))}
+        ${renderChips(this, [doorChip, ...this._extraChips()])}
         ${this._renderExtraRows()}
-        ${this._renderDialog(name, statusLine, isRunning)}
+        ${this._renderDialog(
+          name,
+          [
+            meta.label,
+            isActive && hasRemaining ? `${formatMinutes(remaining)} left` : doorOpen ? "door open" : "",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          isActive,
+          statusKey === "pause" || this._entityState(this._config.pause_entity)?.state === "on",
+        )}
       </ha-card>
     `;
   }

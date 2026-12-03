@@ -46,6 +46,17 @@ Find your appliance's entity IDs under Settings > Devices & Services > Entities,
 filtered by the hOn device, or from the
 [haier_hon README's per-appliance entity tables](https://github.com/KDunin/haier_hon#readme).
 
+Every card has the same header: a tinted icon badge, the name with the program or mode
+under it, a status pill (Running, Ready, Cooling, Preheating, On/Off, ...) and a chevron
+when tapping opens the settings dialog. Below it come a progress bar while something
+runs, value tiles and read-only status chips. Two optional fields restyle the badge
+on any card:
+
+```yaml
+icon: mdi:tumble-dryer     # badge icon; defaults to one that fits the appliance
+color: "#ff9800"           # badge colour; any CSS colour or var(--orange-color)
+```
+
 ### `hon-washing-machine-card`
 
 Only `status_entity` is required; every other field adds one more row/control.
@@ -58,32 +69,42 @@ program_entity: sensor.washing_machine_program
 phase_entity: sensor.washing_machine_program_phase
 remaining_time_entity: sensor.washing_machine_remaining_time
 total_time_entity: sensor.washing_machine_remaining_time_2     # optional, cycle length for the progress bar
-door_entity: binary_sensor.washing_machine_door
+door_entity: binary_sensor.washing_machine_door              # "Door open" / "Door closed" chip
 power_entity: switch.washing_machine_washing_machine          # start/stop button in the settings dialog
 pause_entity: switch.washing_machine_pause_washing_machine     # pause/resume button in the settings dialog
+tiles:                                                         # optional read-only value tiles
+  - entity: sensor.washing_machine_spin_speed
+    name: Spin
+  - entity: sensor.washing_machine_current_temperature
+    name: Temperature
+  - entity: sensor.washing_machine_current_electricity_used
+    name: Power now
 ```
 
-The card itself only shows status: name, status and phase, time left, a progress bar
-while a cycle runs, and the program. Tapping it opens a settings dialog with the
-`selects`, `toggles` and start/stop/pause buttons. Without `total_time_entity` the
-progress bar treats the largest remaining time seen during the cycle as 100%, so a
-cycle already running when the page loads starts at 0%.
+The card itself only shows status: the status pill, the program, the phase, time left
+and a progress bar while a cycle runs, the `tiles`, and a door chip. Tapping it opens a
+settings dialog with the `selects`, `toggles` and start/stop/pause buttons. Without
+`total_time_entity` the progress bar treats the largest remaining time seen during the
+cycle as 100%, so a cycle already running when the page loads starts at 0%.
 
 A tumble dryer or washer-dryer uses the exact same config shape, just pointed
-at that appliance's entities.
+at that appliance's entities. A name with "dryer" in it (and no "wash") gets a
+tumble-dryer badge in orange; set `icon` / `color` to choose your own.
 
 #### Mode settings (`selects` / `toggles`)
 
 Both `hon-washing-machine-card` and `hon-dishwasher-card` also accept `selects`
 and `toggles`, for the pre-start `select.*`/`switch.*` config entities each
-appliance exposes (program, spin speed, half load, ...). The first `selects`
-entry and all `toggles` chips appear in the settings dialog opened by tapping the card.
+appliance exposes (program, spin speed, half load, ...). They live in the settings
+dialog opened by tapping the card: the first `selects` entry full width under
+"Program", the others two per row, and each `toggles` entry as an on/off switch row
+under "Options". Start/Stop and Pause/Resume buttons sit at the bottom.
 
 ```yaml
 selects:
-  - entity: select.washing_machine_program        # renders inline
+  - entity: select.washing_machine_program        # full width
     name: Program
-  - entity: select.washing_machine_spin_speed      # collapsed until expanded
+  - entity: select.washing_machine_spin_speed      # two per row from here on
     name: Spin speed
     icon: mdi:numeric
   - entity: select.washing_machine_temperature
@@ -109,7 +130,7 @@ numbers:
 ### `hon-dishwasher-card`
 
 Same fields as the washing-machine card (including `selects`/`toggles` above),
-plus two optional problem indicators:
+plus two optional chips that turn orange when a refill is needed:
 
 ```yaml
 type: custom:hon-dishwasher-card
@@ -119,8 +140,8 @@ phase_entity: sensor.dish_washer_program_phase
 remaining_time_entity: sensor.dish_washer_remaining_time
 door_entity: binary_sensor.dish_washer_door
 power_entity: switch.dish_washer_dish_washer
-salt_entity: binary_sensor.dish_washer_salt                   # shows "Refill salt" when triggered
-rinse_aid_entity: binary_sensor.dish_washer_rinse_aid          # shows "Refill rinse aid" when triggered
+salt_entity: binary_sensor.dish_washer_salt                   # "Salt OK" / "Refill salt" chip
+rinse_aid_entity: binary_sensor.dish_washer_rinse_aid          # "Rinse aid OK" / "Refill rinse aid" chip
 selects:
   - entity: select.dish_washer_program
     name: Program
@@ -137,8 +158,10 @@ toggles:
 ### `hon-climate-card`
 
 `zones` is required (1-3 entries); everything else is optional. Each zone
-needs a `climate.*` entity - the card reads current/target temperature and
-steps the target by 0.5° via `climate.set_temperature`.
+needs a `climate.*` entity and shows as a tile with its current and target
+temperature; the dialog steps the target via `climate.set_temperature`. The
+header pill follows the first zone's mode (Cooling, Heating, Off, ...) and
+`toggles` show as on/off chips on the card and as switch rows in the dialog.
 
 **Air conditioner** (1 zone):
 ```yaml
@@ -185,9 +208,10 @@ card - see below.
 
 ### `hon-oven-card`
 
-An oven is half climate appliance, half program cycle, so this card stacks the
-temperature stepper from `hon-climate-card` on top of the program/remaining-time
-rows and a start/stop button. Only `zones` (exactly one, the oven's `climate.*`
+An oven is half climate appliance, half program cycle. While it is on, the card
+shows a Preheating/On pill, the running program, a bar heating toward the target
+temperature and a remaining-time tile; the settings dialog holds the temperature
+stepper and a start/stop button. Only `zones` (exactly one, the oven's `climate.*`
 entity) is required.
 
 ```yaml
@@ -208,7 +232,7 @@ toggles:
 ### `hon-air-purifier-card`
 
 `tiles` is required (at least one). `mode_entity` is the Mode/Diffuser select;
-`status_entity` (an on/off sensor) only colors the header icon.
+`status_entity` (an on/off sensor) drives the header's On/Off pill.
 
 ```yaml
 type: custom:hon-air-purifier-card
@@ -259,7 +283,8 @@ An induction hob's entities come in a per-zone shape - `zones` renders each
 cooking zone (Z1-Z4) as its own tile with power, temperature, remaining time
 and hot/no-pan flags, dimmed when the zone isn't drawing power. `hot_entity` /
 `pan_entity` / `error_entity` are hob-wide (the plain "Z" entity set) and
-surface as a warning row only when actually triggered. `tiles` still works for
+show as chips (Cool / Surface still hot, Pan detected / No pan, and the error
+text when there is one). `tiles` still works for
 anything extra (mode select, child lock) and, on a hob with no `zones`, is
 required on its own.
 
@@ -337,9 +362,11 @@ src/
     sensor-card-base.ts    status tiles + mode + toggles (hood, hob, air purifier)
   cards/                  thin @customElement subclasses of a base
   util/
-    controls.ts            shared select/toggle-chip renderers + service calls
+    card-ui.ts             card header, progress block, tiles, status chips + cardStyles
+    controls.ts            dialog select fields, switch rows + service calls
+    dialog.ts              settings dialog, sections, steppers, action buttons
     format.ts               formatMinutes()
-  const.ts                 STATUS_META (machMode -> label/color/icon) for cycle cards
+  const.ts                 STATUS_META (machMode -> label/pill tone) for cycle cards
   types.ts                 one config interface per card
   index.ts                 bundle entry: imports every card module
 ```
