@@ -1,22 +1,14 @@
-import { css, html, nothing } from "lit";
+import { html, nothing } from "lit";
+import { renderActions } from "../util/dialog";
 import type { CSSResultGroup, TemplateResult } from "lit";
 import { customElement } from "lit/decorators.js";
 
 import { HonClimateCardBase, climateCardStyles } from "../base/climate-card-base";
 import type { HonOvenCardConfig } from "../types";
 import { toggleEntity } from "../util/controls";
-import { renderProgressBar } from "../util/dialog";
+import type { StatusPill } from "../util/card-ui";
+import { ACCENTS, renderProgress, renderTiles } from "../util/card-ui";
 import { formatMinutes, isNoProgram } from "../util/format";
-
-const ovenStyles: CSSResultGroup = [
-  climateCardStyles,
-  css`
-    .program-name {
-      color: var(--primary-text-color);
-      font-weight: 500;
-    }
-  `,
-];
 
 const UNAVAILABLE = ["unavailable", "unknown", ""];
 
@@ -28,6 +20,14 @@ export class HonOvenCard extends HonClimateCardBase<HonOvenCardConfig> {
 
   protected _defaultName(): string {
     return "Oven";
+  }
+
+  protected _defaultIcon(): string {
+    return "mdi:stove";
+  }
+
+  protected _defaultAccent(): string {
+    return ACCENTS.oven;
   }
 
   protected _extraTrackedIds(): string[] {
@@ -42,47 +42,76 @@ export class HonOvenCard extends HonClimateCardBase<HonOvenCardConfig> {
     return Boolean(zoneState) && zoneState?.state !== "off" && !UNAVAILABLE.includes(zoneState?.state ?? "");
   }
 
-  /** An idle oven's 0 °C reading is noise; the header already says Off. */
+  /** Current and target temperature of the (first) oven cavity, when both are readable. */
+  private _temps(): { current: number; target: number } | undefined {
+    const zoneState = this._entityState(this._config.zones[0]?.climate_entity);
+    const current = Number(zoneState?.attributes.current_temperature);
+    const target = Number(zoneState?.attributes.temperature);
+    return Number.isFinite(current) && Number.isFinite(target) && target > 0 ? { current, target } : undefined;
+  }
+
+  private _preheating(): boolean {
+    const temps = this._temps();
+    return this._isOn() && temps !== undefined && temps.current < temps.target - 1;
+  }
+
+  /** A single cavity is shown by the heating progress block instead of a tile. */
   protected _hideZones(): boolean {
-    return !this._isOn();
+    return this._config.zones.length === 1 || !this._isOn();
   }
 
-  protected _renderHeaderExtra(): TemplateResult | typeof nothing {
-    const remainingState = this._entityState(this._config.remaining_time_entity);
+  protected _statusPill(): StatusPill | undefined {
     const zoneState = this._entityState(this._config.zones[0]?.climate_entity);
-    const current = Number(zoneState?.attributes.current_temperature);
-    const target = Number(zoneState?.attributes.temperature);
-    const preheating = this._isOn() && Number.isFinite(current) && Number.isFinite(target) && current < target - 1;
-    const label = !zoneState || !this._isOn() ? "Off" : preheating ? "Preheating" : "On";
-    const color = this._isOn() ? "var(--warning-color, #ff9800)" : "var(--disabled-text-color)";
-    const minutes = Number(remainingState?.state);
-    return html`
-      <span class="status" style="color: ${color}">${label}</span>
-      ${this._isOn() && Number.isFinite(minutes) && minutes > 0
-        ? html`<span class="headline">${formatMinutes(minutes)}</span>`
-        : nothing}
-    `;
+    if (!zoneState || UNAVAILABLE.includes(zoneState.state)) {
+      return { label: "Unavailable", tone: "idle" };
+    }
+    if (!this._isOn()) {
+      return { label: "Off", tone: "idle" };
+    }
+    return this._preheating() ? { label: "Preheating", tone: "warn" } : { label: "On", tone: "ok" };
   }
 
-  /** Program name, a preheat progress bar (current -> target) and a pending delayed start. */
-  protected _renderExtraRows(): TemplateResult | typeof nothing {
+  protected _subtitle(): string {
     const programState = this._entityState(this._config.program_sensor_entity);
-    const delayState = this._entityState(this._config.delay_time_entity);
-    const zoneState = this._entityState(this._config.zones[0]?.climate_entity);
-    const delayMinutes = Number(delayState?.state);
-    const showDelay = Number.isFinite(delayMinutes) && delayMinutes > 0;
-    const current = Number(zoneState?.attributes.current_temperature);
-    const target = Number(zoneState?.attributes.temperature);
-    const showBar = this._isOn() && Number.isFinite(current) && Number.isFinite(target) && target > 0;
-    const hasProgram = programState && !isNoProgram(programState.state);
+    if (this._isOn() && programState && !isNoProgram(programState.state)) {
+      return programState.state;
+    }
+    return this._isOn() ? super._subtitle() : "";
+  }
+
+  /** Heating progress toward the target, then remaining time and a pending delayed start. */
+  protected _renderExtraRows(): TemplateResult | typeof nothing {
+    const temps = this._temps();
+    const unit = this.hass.config?.unit_system?.temperature ?? "°C";
+    const remaining = Number(this._entityState(this._config.remaining_time_entity)?.state);
+    const delay = Number(this._entityState(this._config.delay_time_entity)?.state);
+    const on = this._isOn();
 
     return html`
-      ${showBar ? renderProgressBar((current / target) * 100, "var(--warning-color, #ff9800)") : nothing}
-      ${hasProgram ? html`<div class="row"><span class="program-name">${programState.state}</span></div>` : nothing}
-      ${showDelay
-        ? html`<div class="row"><ha-icon icon="mdi:clock-start"></ha-icon><span>Starts in ${formatMinutes(delayMinutes)}</span></div>`
+      ${on && temps
+        ? renderProgress({
+            label: this._preheating() ? `Heating to ${temps.target} ${unit}` : `Target ${temps.target} ${unit}`,
+            value: `${temps.current} ${unit}`,
+            percent: (temps.current / temps.target) * 100,
+            color: ACCENTS.oven,
+          })
         : nothing}
+      ${renderTiles(this, [
+        on && Number.isFinite(remaining) && remaining > 0
+          ? { label: "Remaining", value: formatMinutes(remaining), entity: this._config.remaining_time_entity }
+          : undefined,
+        Number.isFinite(delay) && delay > 0
+          ? { label: "Starts in", value: formatMinutes(delay), entity: this._config.delay_time_entity }
+          : undefined,
+      ])}
     `;
+  }
+
+  protected _dialogSubtitle(): string {
+    const pill = this._statusPill()?.label ?? "";
+    const temps = this._temps();
+    const unit = this.hass.config?.unit_system?.temperature ?? "°C";
+    return this._isOn() && temps ? `${pill} · ${temps.current} / ${temps.target} ${unit}` : pill;
   }
 
   protected _renderDialogExtras(): TemplateResult | typeof nothing {
@@ -91,17 +120,13 @@ export class HonOvenCard extends HonClimateCardBase<HonOvenCardConfig> {
       return nothing;
     }
     const running = this._entityState(powerEntity)?.state === "on";
-    return html`
-      <div class="dialog-actions">
-        <button class="dialog-btn ${running ? "" : "primary"}" @click=${() => toggleEntity(this.hass, powerEntity)}>
-          ${running ? "Stop" : "Start"}
-        </button>
-      </div>
-    `;
+    return renderActions([
+      { label: running ? "Stop" : "Start", primary: !running, onClick: () => toggleEntity(this.hass, powerEntity) },
+    ]);
   }
 
   static get styles(): CSSResultGroup {
-    return ovenStyles;
+    return climateCardStyles;
   }
 }
 
@@ -116,7 +141,7 @@ window.customCards.push({
   type: "hon-oven-card",
   name: "Haier hOn Oven",
   description:
-    "Card for a Haier hOn oven: target temperature stepper plus the running program, remaining time, " +
-    "delayed start and a start/stop button.",
+    "Card for a Haier hOn oven: heating progress, program, remaining time and delayed start, " +
+    "with target temperature and start/stop in the settings dialog.",
   preview: false,
 });

@@ -1,5 +1,9 @@
-import { css, html } from "lit";
+import { css, html, nothing } from "lit";
 import type { CSSResultGroup, TemplateResult } from "lit";
+import type { HomeAssistant } from "custom-card-helpers";
+
+import type { HonNumberConfig } from "../types";
+import { stepNumber } from "./controls";
 
 /**
  * Renders a modal settings dialog inside the card's own shadow root. Cards stay
@@ -61,14 +65,57 @@ export function renderStepper(opts: {
   `;
 }
 
-/** Renders a thin progress bar; `percent` is clamped to 0-100. */
-export function renderProgressBar(percent: number, color: string): TemplateResult {
-  const pct = Math.max(0, Math.min(100, percent));
+/** One +/- stepper per configured `number.*` entity, honouring its min/max/step. */
+export function renderNumberSteppers(
+  hass: HomeAssistant,
+  numbers: HonNumberConfig[] | undefined,
+): (TemplateResult | typeof nothing)[] {
+  return (numbers ?? []).map((n) => {
+    const numberState = hass.states[n.entity];
+    if (!numberState) {
+      return nothing;
+    }
+    const unit = numberState.attributes.unit_of_measurement ?? "";
+    return renderStepper({
+      label: n.name || numberState.attributes.friendly_name || n.entity,
+      value: `${numberState.state}${unit ? ` ${unit}` : ""}`,
+      onLower: () => stepNumber(hass, n.entity, -1),
+      onRaise: () => stepNumber(hass, n.entity, 1),
+    });
+  });
+}
+
+/** An uppercase section heading ("Program", "Options", ...). */
+export function renderSection(label: string): TemplateResult {
+  return html`<div class="dialog-sec">${label}</div>`;
+}
+
+export interface DialogAction {
+  label: string;
+  primary?: boolean;
+  onClick: () => void;
+}
+
+/** A row of equal-width action buttons (Start / Pause / Stop). */
+export function renderActions(actions: DialogAction[]): TemplateResult | typeof nothing {
+  if (actions.length === 0) {
+    return nothing;
+  }
   return html`
-    <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(pct)}>
-      <div class="progress-fill" style="width: ${pct}%; background: ${color}"></div>
+    <div class="dialog-actions">
+      ${actions.map(
+        (action) =>
+          html`<button class="dialog-btn ${action.primary ? "primary" : ""}" @click=${action.onClick}>
+            ${action.label}
+          </button>`,
+      )}
     </div>
   `;
+}
+
+/** A short explanatory note at the bottom of a dialog. */
+export function renderNote(text: string): TemplateResult {
+  return html`<p class="dialog-note">${text}</p>`;
 }
 
 export const dialogStyles: CSSResultGroup = css`
@@ -88,13 +135,14 @@ export const dialogStyles: CSSResultGroup = css`
     max-height: 90vh;
     overflow-y: auto;
     box-sizing: border-box;
-    padding: 20px;
-    border-radius: 20px;
+    padding: 22px;
+    border-radius: 24px;
+    cursor: default;
     background: var(--card-background-color, #1c1c1c);
     color: var(--primary-text-color);
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
   }
   .dialog-head {
     display: flex;
@@ -106,11 +154,26 @@ export const dialogStyles: CSSResultGroup = css`
     min-width: 0;
   }
   .dialog-name {
-    font-size: 1.15em;
+    font-size: 18px;
     font-weight: 600;
   }
   .dialog-sub {
-    font-size: 0.85em;
+    margin-top: 2px;
+    font-size: 13px;
+    color: var(--secondary-text-color);
+  }
+  .dialog-sec {
+    margin-top: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--secondary-text-color);
+  }
+  .dialog-note {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
     color: var(--secondary-text-color);
   }
   .dialog-close,
@@ -126,25 +189,31 @@ export const dialogStyles: CSSResultGroup = css`
     color: var(--primary-text-color);
     cursor: pointer;
   }
+  .dialog-close,
+  .step-btn {
+    background: color-mix(in srgb, var(--primary-text-color) 10%, transparent);
+  }
   .dialog-close:hover,
   .step-btn:hover {
     background: var(--divider-color);
+    background: color-mix(in srgb, var(--primary-text-color) 16%, transparent);
   }
   .stepper {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 12px;
+    padding: 10px 12px;
     border-radius: 14px;
     background: var(--secondary-background-color);
   }
   .stepper-label {
-    font-size: 0.8em;
+    font-size: 12px;
     color: var(--secondary-text-color);
   }
   .stepper-value {
-    font-size: 1.6em;
+    font-size: 28px;
     font-weight: 600;
+    letter-spacing: -0.02em;
   }
   .stepper-buttons {
     display: flex;
@@ -160,6 +229,8 @@ export const dialogStyles: CSSResultGroup = css`
     min-height: 48px;
     border-radius: 12px;
     border: none;
+    font: inherit;
+    font-size: 15px;
     font-weight: 600;
     cursor: pointer;
     background: var(--secondary-background-color);
@@ -168,16 +239,5 @@ export const dialogStyles: CSSResultGroup = css`
   .dialog-btn.primary {
     background: var(--primary-color, #03a9f4);
     color: var(--text-primary-color, #fff);
-  }
-  .progress {
-    height: 6px;
-    border-radius: 999px;
-    background: var(--secondary-background-color);
-    overflow: hidden;
-  }
-  .progress-fill {
-    height: 100%;
-    border-radius: 999px;
-    transition: width 0.6s ease;
   }
 `;

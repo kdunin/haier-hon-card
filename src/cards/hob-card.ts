@@ -1,90 +1,19 @@
-import { css, html, nothing } from "lit";
+import { html, nothing } from "lit";
 import type { CSSResultGroup, TemplateResult } from "lit";
 import { customElement } from "lit/decorators.js";
 
 import { HonSensorCardBase, sensorCardStyles } from "../base/sensor-card-base";
 import type { HonHobCardConfig, HonHobZoneConfig } from "../types";
-import { stepNumber } from "../util/controls";
-import { renderStepper } from "../util/dialog";
+import { renderActions, renderNote, renderNumberSteppers } from "../util/dialog";
 import { formatMinutes, isNoProgram } from "../util/format";
+import type { TileSpec } from "../util/card-ui";
+import { ACCENTS, renderChips, renderTiles } from "../util/card-ui";
 
 /** Error sensor values that mean "nothing wrong", so no error row is rendered. */
 const NO_ERROR_STATES = ["ok", "none", "no_error", "0", "unknown", "unavailable"];
 
 /** Power-sensor values that mean the zone isn't cooking. */
 const OFF_POWER_STATES = ["0", "off", "unknown", "unavailable", ""];
-
-const hobStyles: CSSResultGroup = [
-  sensorCardStyles,
-  css`
-    .zones {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
-      gap: 6px;
-    }
-    .zone {
-      display: flex;
-      flex-direction: column;
-      padding: 6px 10px;
-      border-radius: 10px;
-      background: var(--secondary-background-color);
-    }
-    .zone.idle {
-      opacity: 0.55;
-    }
-    .zone-label {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 4px;
-      font-size: 0.75em;
-      color: var(--secondary-text-color);
-    }
-    .zone-flags {
-      display: flex;
-      gap: 2px;
-    }
-    .zone-flags ha-icon {
-      --mdc-icon-size: 14px;
-    }
-    .zone-flags .hot {
-      color: var(--warning-color, #ff9800);
-    }
-    .zone-flags .no-pan {
-      color: var(--disabled-text-color);
-    }
-    .zone-power {
-      font-size: 1.1em;
-      font-weight: 600;
-      color: var(--primary-text-color);
-    }
-    .zone-detail {
-      font-size: 0.75em;
-      color: var(--secondary-text-color);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .warnings {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px 12px;
-      font-size: 0.85em;
-      color: var(--warning-color, #ff9800);
-    }
-    .warning {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-    }
-    .warning.error {
-      color: var(--error-color);
-    }
-    .warning ha-icon {
-      --mdc-icon-size: 16px;
-    }
-  `,
-];
 
 @customElement("hon-hob-card")
 export class HonHobCard extends HonSensorCardBase<HonHobCardConfig> {
@@ -114,7 +43,11 @@ export class HonHobCard extends HonSensorCardBase<HonHobCardConfig> {
   }
 
   protected _defaultIcon(): string {
-    return "mdi:stove";
+    return "mdi:pot-steam-outline";
+  }
+
+  protected _defaultAccent(): string {
+    return ACCENTS.hob;
   }
 
   protected _extraTrackedIds(): string[] {
@@ -137,19 +70,17 @@ export class HonHobCard extends HonSensorCardBase<HonHobCardConfig> {
    * A zone is "idle" when it isn't drawing power - dimmed rather than hidden, so
    * the grid keeps a stable shape that matches the physical hob layout.
    */
-  private _renderZone(zone: HonHobZoneConfig, index: number): TemplateResult {
+  private _zoneTile(zone: HonHobZoneConfig, index: number): TileSpec {
     const powerState = this._entityState(zone.power_entity);
     const tempState = this._entityState(zone.temperature_entity);
     const remainingState = this._entityState(zone.remaining_time_entity);
     const programState = this._entityState(zone.program_entity);
     const hot = this._entityState(zone.hot_entity)?.state === "on";
-    const panState = this._entityState(zone.pan_entity);
-    const noPan = panState?.state === "off";
+    const noPan = this._entityState(zone.pan_entity)?.state === "off";
 
     const rawPower = powerState?.state ?? "";
     const power = ["unavailable", "unknown", ""].includes(rawPower.toLowerCase()) ? "–" : rawPower;
     const idle = OFF_POWER_STATES.includes(rawPower.toLowerCase());
-    const label = zone.name || `Zone ${index + 1}`;
 
     const details = [
       programState && !idle && !isNoProgram(programState.state) ? programState.state : "",
@@ -159,108 +90,80 @@ export class HonHobCard extends HonSensorCardBase<HonHobCardConfig> {
       remainingState && !idle ? formatMinutes(remainingState.state) : "",
     ].filter(Boolean);
 
-    return html`
-      <div class="zone ${idle ? "idle" : ""}" title=${label}>
-        <div class="zone-label">
-          <span>${label}</span>
-          <span class="zone-flags">
-            ${hot ? html`<ha-icon class="hot" icon="mdi:heat-wave" title="Still hot"></ha-icon>` : nothing}
-            ${noPan
-              ? html`<ha-icon class="no-pan" icon="mdi:pot-mix-outline" title="No pan detected"></ha-icon>`
-              : nothing}
-          </span>
-        </div>
-        <div class="zone-power">${powerState ? power : "–"}</div>
-        ${details.length > 0 ? html`<div class="zone-detail">${details.join(" · ")}</div>` : nothing}
-      </div>
-    `;
+    return {
+      label: zone.name || `Zone ${index + 1}`,
+      value: power,
+      entity: zone.power_entity,
+      idle: idle && !hot,
+      detail: details.join(" · "),
+      flags: [
+        ...(hot ? [{ icon: "mdi:heat-wave", title: "Still hot", tone: "warn" as const }] : []),
+        ...(noPan ? [{ icon: "mdi:pot-mix-outline", title: "No pan detected", tone: "idle" as const }] : []),
+      ],
+    };
   }
 
   protected _hasDialogExtras(): boolean {
     return Boolean(this._config.start_entity || this._config.numbers?.length);
   }
 
+  protected _modeLabel(): string {
+    return "Program";
+  }
+
   /** Temperature / power-management steppers and the Start Program button. */
   protected _renderDialogExtras(): TemplateResult | typeof nothing {
     const startEntity = this._config.start_entity;
+    const canStart = Boolean(startEntity && this._entityState(startEntity));
     return html`
-      ${(this._config.numbers ?? []).map((n) => {
-        const numberState = this._entityState(n.entity);
-        if (!numberState) {
-          return nothing;
-        }
-        const unit = numberState.attributes.unit_of_measurement ?? "";
-        return renderStepper({
-          label: n.name || numberState.attributes.friendly_name || n.entity,
-          value: `${numberState.state}${unit ? ` ${unit}` : ""}`,
-          onLower: () => stepNumber(this.hass, n.entity, -1),
-          onRaise: () => stepNumber(this.hass, n.entity, 1),
-        });
-      })}
-      ${startEntity && this._entityState(startEntity)
+      ${renderNumberSteppers(this.hass, this._config.numbers)}
+      ${canStart
         ? html`
-            <div class="dialog-actions">
-              <button
-                class="dialog-btn primary"
-                @click=${() => void this.hass.callService("button", "press", { entity_id: startEntity })}
-              >
-                Start program
-              </button>
-            </div>
+            ${renderActions([
+              {
+                label: "Start program",
+                primary: true,
+                onClick: () => void this.hass.callService("button", "press", { entity_id: startEntity }),
+              },
+            ])}
+            ${renderNote("The hob can be started but not stopped from Home Assistant: the integration has no stop command.")}
           `
         : nothing}
     `;
   }
 
-  /** Zone grid, then the hob-wide safety row - the latter only when triggered. */
+  /** Zone tiles, then hob-wide chips: hot/cool, pan, and an error when there is one. */
   protected _renderExtraRows(): TemplateResult | typeof nothing {
     const zones = this._config.zones ?? [];
-    const stillHot = this._entityState(this._config.hot_entity)?.state === "on";
-    const noPan = this._entityState(this._config.pan_entity)?.state === "off";
+    const hotState = this._entityState(this._config.hot_entity);
+    const panState = this._entityState(this._config.pan_entity);
     const errorState = this._entityState(this._config.error_entity);
     const error =
       errorState && !NO_ERROR_STATES.includes(errorState.state.toLowerCase()) ? errorState.state : undefined;
-
-    if (zones.length === 0 && !stillHot && !noPan && !error) {
-      return nothing;
-    }
+    const known = (state?: string) => state === "on" || state === "off";
 
     return html`
-      ${zones.length > 0
-        ? html`<div class="zones">${zones.map((zone, index) => this._renderZone(zone, index))}</div>`
-        : nothing}
-      ${stillHot || noPan || error
-        ? html`
-            <div class="warnings">
-              ${stillHot
-                ? html`
-                    <span class="warning"
-                      ><ha-icon icon="mdi:heat-wave"></ha-icon> Surface still hot</span
-                    >
-                  `
-                : nothing}
-              ${noPan
-                ? html`
-                    <span class="warning"
-                      ><ha-icon icon="mdi:pot-mix-outline"></ha-icon> No pan detected</span
-                    >
-                  `
-                : nothing}
-              ${error
-                ? html`
-                    <span class="warning error"
-                      ><ha-icon icon="mdi:alert-circle-outline"></ha-icon> ${error}</span
-                    >
-                  `
-                : nothing}
-            </div>
-          `
-        : nothing}
+      ${renderTiles(
+        this,
+        zones.map((zone, index) => this._zoneTile(zone, index)),
+        true,
+      )}
+      ${renderChips(this, [
+        hotState && known(hotState.state)
+          ? hotState.state === "on"
+            ? { label: "Surface still hot", icon: "mdi:heat-wave", tone: "warn", entity: this._config.hot_entity }
+            : { label: "Cool", entity: this._config.hot_entity }
+          : undefined,
+        panState && known(panState.state)
+          ? { label: panState.state === "on" ? "Pan detected" : "No pan", entity: this._config.pan_entity }
+          : undefined,
+        error ? { label: error, icon: "mdi:alert-circle-outline", tone: "error", entity: this._config.error_entity } : undefined,
+      ])}
     `;
   }
 
   static get styles(): CSSResultGroup {
-    return hobStyles;
+    return sensorCardStyles;
   }
 }
 

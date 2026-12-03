@@ -1,11 +1,13 @@
-import { LitElement, css, html, nothing } from "lit";
+import { LitElement, html, nothing } from "lit";
 import type { CSSResultGroup, PropertyValues, TemplateResult } from "lit";
 import { property, state } from "lit/decorators.js";
 import type { HomeAssistant, LovelaceCard } from "custom-card-helpers";
 
-import type { HonSensorCardConfig, HonSensorTileConfig } from "../types";
-import { dialogStyles, renderDialog } from "../util/dialog";
-import { formatBinaryState } from "../util/format";
+import type { HonSensorCardConfig } from "../types";
+import { dialogStyles, renderDialog, renderSection } from "../util/dialog";
+import { formatOptionLabel } from "../util/format";
+import type { StatusPill } from "../util/card-ui";
+import { ACCENTS, cardStyles, renderHeader, renderTiles, tileFromEntity } from "../util/card-ui";
 import {
   controlStyles,
   fireMoreInfo,
@@ -15,66 +17,7 @@ import {
   toggleEntity,
 } from "../util/controls";
 
-export const sensorCardStyles: CSSResultGroup = [
-  controlStyles,
-  dialogStyles,
-  css`
-    ha-card {
-      padding: 12px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    ha-card.tappable {
-      cursor: pointer;
-    }
-    .header {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-    .header ha-icon {
-      --mdc-icon-size: 28px;
-    }
-    .header .name {
-      flex: 1;
-      min-width: 0;
-      font-weight: 500;
-      color: var(--primary-text-color);
-    }
-    .header .status {
-      font-size: 0.85em;
-      color: var(--secondary-text-color);
-    }
-    .tiles {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px 16px;
-    }
-    .tile {
-      display: flex;
-      align-items: baseline;
-      gap: 4px;
-    }
-    .tile ha-icon {
-      display: none;
-    }
-    .tile-value {
-      font-weight: 600;
-      color: var(--primary-text-color);
-    }
-    .tile-value .unit {
-      font-size: 0.75em;
-      font-weight: 400;
-      color: var(--secondary-text-color);
-      margin-left: 2px;
-    }
-    .tile-label {
-      font-size: 0.8em;
-      color: var(--secondary-text-color);
-    }
-  `,
-];
+export const sensorCardStyles: CSSResultGroup = [controlStyles, dialogStyles, cardStyles];
 
 /**
  * Shared implementation for status/air-quality appliances (air purifier,
@@ -145,9 +88,37 @@ export abstract class HonSensorCardBase<TConfig extends HonSensorCardConfig = Ho
     return "Appliance";
   }
 
-  /** Header icon; override per appliance (e.g. mdi:air-purifier). */
+  /** Header badge icon when the config sets none; override per appliance (e.g. mdi:air-purifier). */
   protected _defaultIcon(): string {
     return "mdi:information-outline";
+  }
+
+  /** Header badge colour when the config sets none. */
+  protected _defaultAccent(): string {
+    return ACCENTS.purifier;
+  }
+
+  /** Label of the mode select in the settings dialog. */
+  protected _modeLabel(): string {
+    return "Mode";
+  }
+
+  /** Header status pill: On/Off from `status_entity`. */
+  protected _statusPill(): StatusPill | undefined {
+    const statusState = this._entityState(this._config.status_entity);
+    if (!statusState) {
+      return undefined;
+    }
+    if (["unavailable", "unknown"].includes(statusState.state)) {
+      return { label: "Unavailable", tone: "idle" };
+    }
+    if (statusState.state === "on") {
+      return { label: "On", tone: "ok" };
+    }
+    if (statusState.state === "off") {
+      return { label: "Off", tone: "idle" };
+    }
+    return { label: formatOptionLabel(statusState.state), tone: "ok" };
   }
 
   /** Extension point: extra rows rendered between the tiles and the mode select. */
@@ -173,29 +144,6 @@ export abstract class HonSensorCardBase<TConfig extends HonSensorCardConfig = Ho
     this._dialogOpen = false;
   };
 
-  private _renderTile(tile: HonSensorTileConfig): TemplateResult | typeof nothing {
-    const tileState = this._entityState(tile.entity);
-    if (!tileState) {
-      return nothing;
-    }
-    const label = tile.name || tileState.attributes.friendly_name || tile.entity;
-    const isBinary = tile.entity.startsWith("binary_sensor.");
-    const unavailable = ["unavailable", "unknown"].includes(tileState.state);
-    const unit = unavailable || isBinary ? "" : (tile.unit ?? tileState.attributes.unit_of_measurement ?? "");
-    const value = isBinary
-      ? formatBinaryState(tileState.state, tileState.attributes.device_class)
-      : unavailable
-        ? "–"
-        : tileState.state;
-    return html`
-      <div class="tile" title=${label}>
-        <ha-icon icon=${tile.icon || "mdi:circle-medium"}></ha-icon>
-        <div class="tile-value">${value}${unit ? html`<span class="unit">${unit}</span>` : nothing}</div>
-        <div class="tile-label">${label}</div>
-      </div>
-    `;
-  }
-
   protected render(): TemplateResult {
     if (!this._config || !this.hass) {
       return html``;
@@ -203,48 +151,48 @@ export abstract class HonSensorCardBase<TConfig extends HonSensorCardConfig = Ho
 
     const statusState = this._entityState(this._config.status_entity);
     const name = this._config.name || statusState?.attributes.friendly_name || this._defaultName();
-    const isOn = statusState?.state === "on";
-    const headerColor = statusState
-      ? isOn
-        ? "var(--state-active-color, #039be5)"
-        : "var(--disabled-text-color)"
-      : "var(--primary-text-color)";
-
+    const pill = this._statusPill();
     const headerEntity = this._config.status_entity ?? this._config.mode_entity;
     const hasDialog = this._hasDialog();
     const modeState = this._entityState(this._config.mode_entity);
+    const mode =
+      modeState && !["unavailable", "unknown"].includes(modeState.state) ? formatOptionLabel(modeState.state) : "";
 
     return html`
       <ha-card
         class=${hasDialog || headerEntity ? "tappable" : ""}
         @click=${() => (hasDialog ? (this._dialogOpen = true) : fireMoreInfo(this, headerEntity))}
       >
-        <div class="header" title=${name}>
-          <ha-icon .icon=${this._defaultIcon()} style="color: ${headerColor}"></ha-icon>
-          <div
-            class="name ${headerEntity ? "clickable-title" : ""}"
-            @click=${(e: Event) => {
-              if (headerEntity) {
-                e.stopPropagation();
-                fireMoreInfo(this, headerEntity);
-              }
-            }}
-          >
-            ${name}
-          </div>
-          ${modeState ? html`<span class="status">${modeState.state}</span>` : nothing}
-        </div>
-        <div class="tiles">${this._config.tiles.map((tile) => this._renderTile(tile))}</div>
+        ${renderHeader(this, {
+          icon: this._config.icon ?? this._defaultIcon(),
+          accent: pill?.label === "Unavailable" ? ACCENTS.unavailable : (this._config.color ?? this._defaultAccent()),
+          name,
+          nameEntity: headerEntity,
+          sub: mode,
+          pill,
+          chevron: hasDialog,
+        })}
+        ${renderTiles(this, this._config.tiles.map((tile) => tileFromEntity(this.hass, tile)))}
         ${this._renderExtraRows()}
         ${this._dialogOpen
           ? renderDialog({
               title: name,
+              subtitle: pill?.label,
               onClose: this._closeDialog,
               content: html`
-                ${renderProgramSelect(this.hass, this._config.mode_entity, (id, option) =>
-                  selectOption(this.hass, id, option),
-                )}
-                ${renderToggleChips(this.hass, this._config.toggles, (id) => toggleEntity(this.hass, id))}
+                ${modeState
+                  ? html`${renderSection(this._modeLabel())}${renderProgramSelect(
+                      this.hass,
+                      this._config.mode_entity,
+                      (id, option) => selectOption(this.hass, id, option),
+                      this._modeLabel(),
+                    )}`
+                  : nothing}
+                ${(this._config.toggles ?? []).some((toggle) => this._entityState(toggle.entity))
+                  ? html`${renderSection("Options")}${renderToggleChips(this.hass, this._config.toggles, (id) =>
+                      toggleEntity(this.hass, id),
+                    )}`
+                  : nothing}
                 ${this._renderDialogExtras()}
               `,
             })
