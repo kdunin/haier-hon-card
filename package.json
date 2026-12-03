@@ -1,6 +1,6 @@
 {
   "name": "haier-hon-card",
-  "version": "0.6.4",
+  "version": "0.7.0",
   "description": "Home Assistant Lovelace cards for Haier hOn appliances: washing machine, dishwasher, climate (AC/fridge/wine cellar), oven, hob, air purifier and hood",
   "type": "module",
   "license": "MIT",
